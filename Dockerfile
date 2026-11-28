@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build; the runtime image runs as the unprivileged "node" user.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # No runtime dependencies today; mkdir keeps the COPY below valid.
 RUN npm ci --omit=dev --ignore-scripts && mkdir -p node_modules
 
-FROM node:22-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production \
     DASIIPROXY_DATA_DIR=/data \
     DASIIPROXY_PROXY_PORT=8080 \
