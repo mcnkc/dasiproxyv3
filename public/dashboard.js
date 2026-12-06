@@ -1911,9 +1911,11 @@
 
     // ------------------------------------------------------ server pager
     // Prev / next, "Sayfa x / y" and rows per page for a list the server
-    // pages (?page=&pageSize=), like the audit log pager. The rows-per-page
-    // choice is kept in this browser under `storageKey`.
-    const BANS_PAGE_SIZES = [5, 10, 15, 25, 50];
+    // pages (?page=&pageSize=): Yasaklar, Kayıtlar and the audit log. The
+    // rows-per-page choice is kept in this browser under `storageKey`.
+    // Tables of entries offer PAGE_SIZES; the log views, whose lines are
+    // short and many, larger pages.
+    const PAGE_SIZES = [5, 10, 15, 25, 50];
     const LOGS_PAGE_SIZES = [25, 50, 100, 200];
     function storedPageSize(storageKey, sizes, fallback) {
         try {
@@ -1942,16 +1944,29 @@
         });
         // The query string of the current page.
         const query = () => `page=${st.page}&pageSize=${st.size}`;
-        // Draws the controls for a { total, page, totalPages } answer. An
-        // unchanged answer (live refresh) keeps the controls, and their focus.
+        // Draws the controls for a { total, page, totalPages } answer. A
+        // live refresh that only changes the count updates its text in
+        // place, so the controls (and the focus on them) stay. With one page
+        // there is nothing to step through: only the count and the size.
         let drawn = '';
+        let countText = null;
         function draw(res) {
-            const key = res && res.total ? `${res.page}/${res.totalPages}/${res.total}` : '';
+            const key = res && res.total ? `${res.page}/${res.totalPages}` : '';
             if (key) st.page = res.page;
-            if (key === drawn) return;
+            const label = key ? t('ui.common.pageOf', { page: res.page, total: res.totalPages, count: num(res.total) }) : '';
+            if (key === drawn) {
+                if (countText) countText.textContent = label;
+                return;
+            }
             drawn = key;
             clear(el);
+            countText = null;
             if (!key) return;
+            countText = h('span', { text: label });
+            if (res.totalPages <= 1) {
+                el.append(countText, h('label', { class: 'pager__size' }, [h('span', { text: t('ui.common.perPage') }), sizeSelect]));
+                return;
+            }
             const prev = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.prev'), attrs: { type: 'button', disabled: res.page <= 1 } });
             const next = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.next'), attrs: { type: 'button', disabled: res.page >= res.totalPages } });
             prev.addEventListener('click', () => {
@@ -1962,12 +1977,7 @@
                 st.page++;
                 onChange();
             });
-            el.append(
-                prev,
-                h('span', { text: t('ui.common.pageOf', { page: res.page, total: res.totalPages, count: num(res.total) }) }),
-                next,
-                h('label', { class: 'pager__size' }, [h('span', { text: t('ui.common.perPage') }), sizeSelect])
-            );
+            el.append(prev, countText, next, h('label', { class: 'pager__size' }, [h('span', { text: t('ui.common.perPage') }), sizeSelect]));
         }
         return {
             el,
@@ -1992,7 +2002,7 @@
         const filter = h('input', { attrs: { type: 'search', placeholder: t('ui.bans.search'), 'aria-label': t('ui.bans.search'), maxlength: 200, spellcheck: 'false', autocomplete: 'off' } });
         const box = h('div', {}, [skeleton(5)]);
         // Paged on the server, newest first; the search runs there too.
-        const pager = serverPager({ storageKey: 'bansPageSize', sizes: BANS_PAGE_SIZES, fallback: 25, onChange: () => load() });
+        const pager = serverPager({ storageKey: 'bansPageSize', sizes: PAGE_SIZES, fallback: 25, onChange: () => load() });
         root.append(panel('ui.bans.addTitle', 'ui.bans.addDesc', [form]), sectionHead(t('ui.bans.listTitle'), null, h('label', { class: 'search' }, [icon('search'), filter])), box, pager.el);
         onSubmit(form, async () => {
             await api('POST', '/api/bans/add', { target: target.value.trim(), reason: reason.value.trim() || undefined, durationMinutes: Number(dur.value) });
@@ -2727,23 +2737,6 @@
     }
 
     // ------------------------------------------------------------- audit
-    // Rows per page the audit log offers; the choice is kept in this browser.
-    const AUDIT_PAGE_SIZES = [5, 10, 15, 25, 50];
-    const AUDIT_PAGE_SIZE_DEFAULT = 10;
-    // One page of `total` rows: page clamped to 1..pages, rows [start, end).
-    function pageWindow(total, page, size) {
-        const pages = Math.max(1, Math.ceil(total / size));
-        const p = Math.min(Math.max(1, Math.floor(page) || 1), pages);
-        return { page: p, pages, start: (p - 1) * size, end: Math.min(total, p * size) };
-    }
-    function auditPageSize() {
-        try {
-            const n = Number(localStorage.getItem('auditPageSize'));
-            return AUDIT_PAGE_SIZES.includes(n) ? n : AUDIT_PAGE_SIZE_DEFAULT;
-        } catch {
-            return AUDIT_PAGE_SIZE_DEFAULT;
-        }
-    }
     // Epoch ms of midnight starting day (y, m 1-12, d) in time zone `tz`;
     // d may run past the month end (Date.UTC normalizes it).
     function zoneDayStart(y, m, d, tz) {
@@ -2764,8 +2757,8 @@
     // Query string of one audit page: filters from the form, days of the
     // date inputs read in the dashboard's time zone, `to` inclusive.
     function auditQuery({ page, size, q, event, from, to }, tz) {
-        const sp = new URLSearchParams({ page: String(page), limit: String(size) });
-        if (q) sp.set('q', q);
+        const sp = new URLSearchParams({ page: String(page), pageSize: String(size) });
+        if (q) sp.set('search', q);
         if (event) sp.set('event', event);
         const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.split('-').map(Number) : null);
         const f = day(from);
@@ -2801,32 +2794,22 @@
             ])
         );
         const box = h('div', {}, [skeleton(6)]);
-        const pager = h('div', { class: 'pager' });
-        root.append(box, pager);
-        let page = 1;
-        let size = auditPageSize();
+        // The same pager as Yasaklar and Kayıtlar; the server clamps a page
+        // past the end, so one request is always enough.
+        const pager = serverPager({ storageKey: 'auditPageSize', sizes: PAGE_SIZES, fallback: 10, onChange: () => load() });
+        root.append(box, pager.el);
         let timer = null;
         let seq = 0;
-        const sizeSelect = select(
-            AUDIT_PAGE_SIZES.map((n) => [n, t('ui.audit.rows', { n })]),
-            size
-        );
-        sizeSelect.addEventListener('change', () => {
-            size = Number(sizeSelect.value);
-            try {
-                localStorage.setItem('auditPageSize', String(size));
-            } catch {
-                // storage blocked: the choice lasts for this page only
-            }
-            page = 1;
-            load();
-        });
+        // A "to" day before the "from" day cannot be picked.
+        const bound = () => {
+            toInput.min = fromInput.value || '';
+            fromInput.max = toInput.value || '';
+        };
         const filtered = () => Boolean(search.value.trim() || eventSelect.value || fromInput.value || toInput.value);
         function draw(data) {
             clear(box);
-            clear(pager);
+            pager.draw(data);
             if (!data.items.length) return box.append(emptyState(filtered() ? t('ui.audit.noMatch') : t('ui.audit.empty')));
-            const w = pageWindow(data.total, page, size);
             const tbody = h('tbody');
             for (const e of data.items) {
                 tbody.append(
@@ -2839,35 +2822,13 @@
                 );
             }
             box.append(h('div', { class: 'table-wrap' }, [h('table', { class: 'table' }, [h('thead', {}, [h('tr', {}, ['time', 'event', 'ip', 'detail'].map((k) => h('th', { text: t(`ui.audit.col.${k}`), attrs: { scope: 'col' } })))]), tbody])]));
-            const prev = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.prev'), attrs: { type: 'button', disabled: w.page <= 1 } });
-            const next = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.next'), attrs: { type: 'button', disabled: w.page >= w.pages } });
-            prev.addEventListener('click', () => {
-                page = w.page - 1;
-                load();
-            });
-            next.addEventListener('click', () => {
-                page = w.page + 1;
-                load();
-            });
-            pager.append(
-                prev,
-                h('span', { text: t('ui.common.pageOf', { page: w.page, total: w.pages, count: num(data.total) }) }),
-                next,
-                h('label', { class: 'pager__size' }, [h('span', { text: t('ui.audit.perPage') }), sizeSelect])
-            );
         }
         async function load() {
             const mine = ++seq;
-            const qs = auditQuery({ page, size, q: search.value.trim(), event: eventSelect.value, from: fromInput.value, to: toInput.value }, state.tz);
+            const qs = auditQuery({ page: pager.state.page, size: pager.state.size, q: search.value.trim(), event: eventSelect.value, from: fromInput.value, to: toInput.value }, state.tz);
             try {
                 const data = await api('GET', `/api/audit?${qs}`);
                 if (mine !== seq) return; // a newer request is on its way
-                // Past the last page (entries rotated out, filters changed): show the last one.
-                const w = pageWindow(data.total, page, size);
-                if (!data.items.length && data.total > 0 && w.page !== page) {
-                    page = w.page;
-                    return load();
-                }
                 draw(data);
             } catch (e) {
                 if (mine === seq) clear(box).append(errorState(e));
@@ -2875,7 +2836,8 @@
         }
         function reload() {
             clearTimeout(timer);
-            page = 1;
+            bound();
+            pager.reset();
             load();
         }
         search.addEventListener('input', () => {

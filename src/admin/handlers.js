@@ -23,8 +23,8 @@ const { scopesForDoc, ADMIN_SETTINGS } = require('./tokens');
 const { redactUrl } = require('../integrations/webhooks');
 const ascode = require('../config/ascode');
 const { HttpError, readBody } = require('./http');
-const { pageParams, searchParam, matches, pageOf } = require('./paging');
-const { parseQuery: parseAuditQuery, QUERY_KEYS: AUDIT_QUERY_KEYS } = require('./audit');
+const { pageParams, searchParam, matches, pageOf, MAX_PAGE_SIZE } = require('./paging');
+const { parseQuery: parseAuditQuery, wantsPage: wantsAuditPage } = require('./audit');
 const { UpdateError } = require('../update/manager');
 const { roleAtLeast } = require('../workspaces/registry');
 
@@ -238,9 +238,9 @@ function createHandlers(b, shared) {
             const q = searchParam(url);
             if (!paged && !q) return b.lists.blacklistEntries();
             const list = b.lists.blacklistEntries().filter((e) => matches(q, [e.target, e.reason, e.source]));
-            if (!paged) return list;
+            // Newest first, searched or paged alike.
             list.sort((a, z) => (z.createdAt || 0) - (a.createdAt || 0) || String(a.target).localeCompare(String(z.target)));
-            return pageOf(list, paged);
+            return paged ? pageOf(list, paged) : list;
         },
         'POST /api/bans/add': async ({ req }) => {
             const body = await readBody(req);
@@ -376,12 +376,14 @@ function createHandlers(b, shared) {
 
         // No filter and no page: the latest entries from memory, as an array
         // (the answer older clients expect). Otherwise one page of the
-        // whole retained log: { items, total, page, limit, pages }.
+        // whole retained log, like every paged list:
+        // { items, total, page, pageSize, totalPages }.
         'GET /api/audit': ({ url }) => {
             const sp = url.searchParams;
-            if (!AUDIT_QUERY_KEYS.some((k) => sp.has(k))) return b.audit.recent(Math.min(500, Math.max(1, parseInt(sp.get('limit'), 10) || 100)));
+            if (!wantsAuditPage(sp)) return b.audit.recent(Math.min(500, Math.max(1, parseInt(sp.get('limit'), 10) || 100)));
             const parsed = parseAuditQuery(sp);
-            if (parsed.error) throw new HttpError(400, 'audit.badQuery', t('errors.auditQuery', { param: parsed.error }));
+            if (parsed.error === 'page') throw new HttpError(400, 'page.invalid', t('errors.pageInvalid', { max: MAX_PAGE_SIZE }));
+            if (parsed.error) throw new HttpError(400, 'audit.badQuery', t('errors.auditQuery', { param: t(`errors.auditParam.${parsed.error}`) }));
             return b.audit.query(parsed.query);
         },
         'GET /api/posture': ({ role }) => posture(role),
@@ -731,7 +733,8 @@ function createHandlers(b, shared) {
             const paged = pageParams(url, 50);
             if (!paged) return log.recent();
             const q = searchParam(url);
-            return pageOf(log.recent().reverse().filter((l) => matches(q, [l.message, l.type, l.time])), paged);
+            // The level as the table shows it too ("Hata", not only "error").
+            return pageOf(log.recent().reverse().filter((l) => matches(q, [l.message, l.type, t(`ui.levels.${l.type}`), l.time])), paged);
         },
         // Paged (?page / ?pageSize, ?search): the newest 1 MiB of today's
         // file, newest line first. Without paging: the last 80 lines, oldest first.

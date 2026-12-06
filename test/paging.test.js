@@ -226,8 +226,8 @@ test('dashboard: Yasaklar and Kayıtlar use the server pager', () => {
     const blocked = vm.runInNewContext(`(${fnSrc[0].trim()})`, { localStorage: { getItem: () => { throw new Error('blocked'); } } });
     assert.equal(blocked('logsPageSize', [25, 50], 50), 50);
 
-    assert.match(js, /const BANS_PAGE_SIZES = \[5, 10, 15, 25, 50\];/);
-    assert.match(js, /serverPager\(\{ storageKey: 'bansPageSize', sizes: BANS_PAGE_SIZES, fallback: 25,/);
+    assert.match(js, /const PAGE_SIZES = \[5, 10, 15, 25, 50\];/);
+    assert.match(js, /serverPager\(\{ storageKey: 'bansPageSize', sizes: PAGE_SIZES, fallback: 25,/);
     assert.match(js, /serverPager\(\{ storageKey: 'logsPageSize', sizes: LOGS_PAGE_SIZES, fallback: 50,/);
     assert.match(js, /api\('GET', `\/api\/bans\?\$\{pager\.query\(\)\}&search=/);
     assert.match(js, /api\('GET', `\/api\/decisions\?blocked=1&\$\{q\}`\)/);
@@ -236,4 +236,26 @@ test('dashboard: Yasaklar and Kayıtlar use the server pager', () => {
     assert.equal(dict.ui.common.rows.replace('{{n}}', 25), '25 satır');
     assert.equal(typeof dict.ui.common.perPage, 'string');
     assert.equal(typeof dict.errors.pageInvalid, 'string');
+
+    // The pager itself: one page shows no prev / next; a refresh that only
+    // changes the count keeps the same controls (and the focus on them).
+    const start = js.indexOf('    function serverPager(');
+    const pagerSrc = js.slice(start, js.indexOf('\n    }\n', start) + 6);
+    const mk = (tag, o = {}, kids = []) => {
+        const el = { tag, text: o.text || '', attrs: o.attrs || {}, kids: [], listeners: {}, append(...k) { this.kids.push(...k.filter(Boolean)); }, addEventListener(n, fn) { this.listeners[n] = fn; } };
+        Object.defineProperty(el, 'textContent', { get() { return el.text; }, set(v) { el.text = v; } });
+        el.append(...kids);
+        return el;
+    };
+    const ctx = { h: mk, select: () => mk('select'), clear: (el) => ((el.kids = []), el), t: (k, p) => (k === 'ui.common.pageOf' ? `${p.page}/${p.total} (${p.count})` : k), num: String, localStorage: { getItem: () => null, setItem() {} } };
+    const serverPager = vm.runInNewContext(`${fnSrc[0].trim()}\n(${pagerSrc.trim()})`, ctx);
+    const p = serverPager({ storageKey: 'k', sizes: [5, 10], fallback: 10, onChange() {} });
+    p.draw({ total: 3, page: 1, totalPages: 1 });
+    assert.deepEqual(p.el.kids.map((k) => k.tag), ['span', 'label'], 'one page: count and size only');
+    p.draw({ total: 30, page: 1, totalPages: 3 });
+    const buttons = p.el.kids.filter((k) => k.tag === 'button');
+    assert.equal(buttons.length, 2);
+    p.draw({ total: 31, page: 1, totalPages: 3 });
+    assert.equal(p.el.kids.filter((k) => k.tag === 'button')[0], buttons[0], 'same controls after a count-only refresh');
+    assert.equal(p.el.kids.find((k) => k.tag === 'span').textContent, '1/3 (31)');
 });

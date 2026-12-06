@@ -32,11 +32,16 @@ function pageParams(url, defaultSize = 25) {
     return { page, pageSize };
 }
 
-// The lower-cased ?search text ('' when absent), at most 200 characters.
-const searchParam = (url) => String(url.searchParams.get('search') || '').slice(0, MAX_SEARCH).toLowerCase();
+// Text folded for searching, the same on every page: lower case, and the
+// Turkish dotless and dotted i both as "i", so "ip" finds "IP" and "İzmir"
+// and "ismail" finds "Ismail" (tr-TR lower-casing turns I into ı).
+const fold = (s) => String(s).toLowerCase().replace(/\u0131/g, 'i').replace(/\u0307/g, '');
 
-// Does any of the values contain the (lower-cased) search text?
-const matches = (q, values) => !q || values.some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+// The folded ?search text ('' when absent), at most 200 characters.
+const searchParam = (url) => fold(String(url.searchParams.get('search') || '').trim().slice(0, MAX_SEARCH));
+
+// Does any of the values contain the (folded) search text?
+const matches = (q, values) => !q || values.some((v) => v !== null && v !== undefined && fold(v).includes(q));
 
 // One page of an already filtered and ordered list.
 function pageOf(list, { page, pageSize }) {
@@ -46,4 +51,4 @@ function pageOf(list, { page, pageSize }) {
     return { items: list.slice((p - 1) * pageSize, p * pageSize), total, page: p, pageSize, totalPages };
 }
 
-module.exports = { pageParams, searchParam, matches, pageOf, MAX_PAGE_SIZE };
+module.exports = { pageParams, searchParam, matches, pageOf, fold, strictInt, MAX_PAGE_SIZE, MAX_PAGE };

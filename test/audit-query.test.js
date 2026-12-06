@@ -43,7 +43,8 @@ test('query: totals and pages over the whole log, newest first, beyond the 500 i
         // No flush: the query waits for writes still in flight.
         const first = await log.query({ page: 1, limit: 50 });
         assert.equal(first.total, 1234);
-        assert.equal(first.pages, 25);
+        assert.equal(first.totalPages, 25);
+        assert.equal(first.pageSize, 50);
         assert.equal(first.items.length, 50);
         assert.equal(first.items[0].detail.n, 1233);
         assert.equal(first.items[49].detail.n, 1184);
@@ -51,8 +52,11 @@ test('query: totals and pages over the whole log, newest first, beyond the 500 i
         assert.equal(last.items.length, 34);
         assert.equal(last.items[0].detail.n, 33);
         assert.equal(last.items[33].detail.n, 0);
+        // Past the end: the last page, like every paged list (no second request).
         const past = await log.query({ page: 26, limit: 50 });
-        assert.deepEqual({ ...past, items: past.items.length }, { items: 0, total: 1234, page: 26, limit: 50, pages: 25 });
+        assert.deepEqual({ ...past, items: past.items.length }, { items: 34, total: 1234, page: 25, pageSize: 50, totalPages: 25 });
+        const pastFiltered = await log.query({ page: 99, limit: 50, event: 'ban.created' });
+        assert.deepEqual([pastFiltered.page, pastFiltered.items.length, pastFiltered.items[33].detail.n], [25, 34, 0]);
         // Limits are clamped to 1..200.
         assert.equal((await log.query({ page: 1, limit: 5000 })).items.length, 200);
         await log.flush();
@@ -140,22 +144,27 @@ test('query: filters by event, event group, IP, actor, free text and time range'
 
 test('parseQuery: defaults and rejected values name the parameter', () => {
     assert.deepEqual(parseQuery(sp({ page: '3' })), { query: { page: 3, limit: 25 } });
+    assert.deepEqual(parseQuery(sp({ page: '2', pageSize: '10', search: 'Giriş' })), { query: { page: 2, limit: 10, q: 'giriş' } });
+    // A date-time without a zone is UTC.
+    assert.equal(parseQuery(sp({ from: '2026-01-02T10:00' })).query.from, '2026-01-02T10:00:00.000Z');
     assert.deepEqual(parseQuery(sp({ from: '2026-01-02', to: '2026-01-02T10:00:00+03:00' })).query, { page: 1, limit: 25, from: '2026-01-02T00:00:00.000Z', to: '2026-01-02T07:00:00.000Z' });
     const bad = [
         [{ page: '0' }, 'page'],
         [{ page: '-1' }, 'page'],
         [{ page: '1.5' }, 'page'],
         [{ page: 'x' }, 'page'],
-        [{ page: '100001' }, 'page'],
-        [{ page: '1', limit: '0' }, 'limit'],
-        [{ page: '1', limit: '201' }, 'limit'],
+        [{ page: '1000001' }, 'page'],
+        [{ page: '1', limit: '0' }, 'page'],
+        [{ page: '1', limit: '201' }, 'page'],
+        [{ page: '1', pageSize: '201' }, 'page'],
         [{ event: 'auth login' }, 'event'],
         [{ event: '*' }, 'event'],
         [{ event: 'a'.repeat(101) }, 'event'],
         [{ ip: '999.1.1.1' }, 'ip'],
         [{ ip: 'example.com' }, 'ip'],
         [{ actor: 'x'.repeat(101) }, 'actor'],
-        [{ q: 'x'.repeat(201) }, 'q'],
+        [{ q: 'x'.repeat(201) }, 'search'],
+        [{ search: 'x'.repeat(201) }, 'search'],
         [{ from: 'yesterday' }, 'from'],
         [{ from: '2026-13-45' }, 'from'],
         [{ to: '1e12' }, 'to'],
@@ -179,28 +188,38 @@ test('GET /api/audit: legacy array without paging params, paged object with them
 
         const page = await admin(ctx, 'GET', '/api/audit?page=1&limit=50');
         assert.equal(page.status, 200);
-        assert.deepEqual(Object.keys(page.json).sort(), ['items', 'limit', 'page', 'pages', 'total']);
+        assert.deepEqual(Object.keys(page.json).sort(), ['items', 'page', 'pageSize', 'total', 'totalPages']);
         assert.equal(page.json.total, 1201, 'every entry on disk plus the login');
         assert.equal(page.json.items[0].event, 'auth.login');
         assert.equal(page.json.items[1].detail.n, 1199);
-        assert.equal(page.json.pages, 25);
+        assert.equal(page.json.totalPages, 25);
+        // The same names as every paged list: pageSize, search.
+        assert.equal((await admin(ctx, 'GET', '/api/audit?page=1&pageSize=50')).json.totalPages, 25);
+        assert.equal((await admin(ctx, 'GET', '/api/audit?search=rule')).json.total, 400);
+        // Empty filters keep the plain array answer.
+        assert.ok(Array.isArray((await admin(ctx, 'GET', '/api/audit?q=&event=')).json));
         const deep = await admin(ctx, 'GET', '/api/audit?page=25&limit=50');
         assert.equal(deep.json.items.length, 1);
         assert.equal(deep.json.items[0].detail.n, 0, 'the oldest entry is reachable');
 
         const rules = await admin(ctx, 'GET', '/api/audit?event=rule.created&limit=10');
         assert.equal(rules.json.total, 400);
-        assert.equal(rules.json.limit, 10);
+        assert.equal(rules.json.pageSize, 10);
         assert.ok(rules.json.items.every((e) => e.event === 'rule.created'));
         const range = await admin(ctx, 'GET', `/api/audit?from=${T0}&to=${encodeURIComponent(new Date(T0 + 99 * MIN).toISOString())}`);
         assert.equal(range.json.total, 100);
-        assert.equal(range.json.limit, 25, 'default page size');
+        assert.equal(range.json.pageSize, 25, 'default page size');
 
-        for (const qs of ['page=0', 'page=abc', 'page=1&limit=1000', 'event=%3Cscript%3E', 'ip=nope', 'from=soon', 'from=2026-02-01&to=2026-01-01']) {
+        for (const qs of ['page=0', 'page=abc', 'page=1&limit=1000']) {
+            const r = await admin(ctx, 'GET', `/api/audit?${qs}`);
+            assert.deepEqual([r.status, r.json.code], [400, 'page.invalid'], qs);
+        }
+        for (const qs of ['event=%3Cscript%3E', 'ip=nope', 'from=soon', 'from=2026-02-01&to=2026-01-01']) {
             const r = await admin(ctx, 'GET', `/api/audit?${qs}`);
             assert.equal(r.status, 400, qs);
             assert.equal(r.json.code, 'audit.badQuery', qs);
-            assert.match(r.json.error, /Denetim günlüğü sorgusunda geçersiz değer/);
+            assert.match(r.json.error, /Denetim günlüğü sorgusunda geçersiz değer: \S/);
+            assert.doesNotMatch(r.json.error, /: (event|ip|from|to)\./, 'the parameter is named in Turkish');
         }
         // Still owner only: no session, no answer.
         const anon = await request(ctx.ports.dashboard, { path: '/api/audit?page=1' });

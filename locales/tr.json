@@ -32,6 +32,14 @@
         "tooManyStreams": "Çok fazla açık canlı bağlantı var. Başka bir sekmeyi kapatıp tekrar deneyin.",
         "decisionNotFound": "Bu istek kimliği için kayıt yok. Kayıtlar yalnızca son birkaç bin istek için tutulur.",
         "auditQuery": "Denetim günlüğü sorgusunda geçersiz değer: {{param}}.",
+        "auditParam": {
+            "search": "arama metni (en fazla 200 karakter)",
+            "event": "olay",
+            "ip": "IP adresi",
+            "actor": "işlemi yapan",
+            "from": "başlangıç tarihi",
+            "to": "bitiş tarihi (başlangıçtan önce olamaz)"
+        },
         "whatIfInvalid": "Geçerli bir IP, alan adı ve / ile başlayan bir yol girin.",
         "unauthorized": "Oturum açmanız gerekiyor.",
         "forbidden": "Bu işlem için yetkiniz yok.",
@@ -1078,8 +1086,6 @@
         "audit": {
             "subtitle": "Panelde kim, ne zaman, neyi değiştirdi.",
             "empty": "Henüz kayıt yok.",
-            "perPage": "Sayfa başına",
-            "rows": "{{n}} satır",
             "filtersLabel": "Denetim günlüğü filtreleri",
             "search": "Olay, IP, kullanıcı veya ayrıntıda ara",
             "eventAll": "Tüm olaylar",
