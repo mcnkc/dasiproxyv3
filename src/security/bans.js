@@ -173,6 +173,44 @@ function createBanStore({ file, log, now = () => Date.now(), readOnly = false })
         if (changed || rangesChanged) writer.schedule();
     }
 
+    // Bulk import of entries checked by ban-transfer.js ({ target, reason,
+    // source, createdAt, expiresAt }). One range rebuild and one save for the
+    // whole batch, and no per-ban events. A live ban is never overwritten.
+    // replace: the current bans are dropped first.
+    // Returns { added, removed: [targets no longer banned] }.
+    function importEntries(entries, { replace = false } = {}) {
+        const t = now();
+        const before = replace ? list().filter((e) => !expired(e, t)).map((e) => e.target) : [];
+        if (replace) {
+            exact.clear();
+            ranges.clear();
+            autoCount = 0;
+        }
+        let added = 0;
+        for (const e of entries) {
+            const target = normalizeTarget(e.target);
+            if (!target) continue;
+            const map = target.includes('/') ? ranges : exact;
+            const old = map.get(target);
+            if (old && !expired(old, t)) continue;
+            if (old && old.source !== 'manual') autoCount--;
+            const source = typeof e.source === 'string' ? e.source : 'manual';
+            if (source !== 'manual' && autoCount >= MAX_AUTO_BANS) evictOldestAuto();
+            map.set(target, {
+                target,
+                reason: String(e.reason || 'import').slice(0, 200),
+                source,
+                createdAt: Number.isFinite(e.createdAt) ? e.createdAt : t,
+                expiresAt: Number.isFinite(e.expiresAt) ? e.expiresAt : null,
+            });
+            if (source !== 'manual') autoCount++;
+            added++;
+        }
+        rebuildRanges();
+        writer.schedule();
+        return { added, removed: before.filter((target) => !exact.has(target) && !ranges.has(target)) };
+    }
+
     function list() {
         return [...exact.values(), ...ranges.values()];
     }
@@ -183,7 +221,7 @@ function createBanStore({ file, log, now = () => Date.now(), readOnly = false })
         return (target && (exact.get(target) || ranges.get(target))) || null;
     }
 
-    return { load, isBanned, get, ban, remove, sweep, list, flush: () => writer.flush(), size: () => exact.size + ranges.size };
+    return { load, isBanned, get, ban, remove, importEntries, sweep, list, flush: () => writer.flush(), size: () => exact.size + ranges.size };
 }
 
 module.exports = { createBanStore, normalizeTarget, MAX_AUTO_BANS };

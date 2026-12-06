@@ -199,6 +199,10 @@ function workspaceBundle(rt, deps) {
                 return Boolean(entry) && entry !== before;
             },
             unban: (ip) => rt.bans.remove(ip),
+            // Import and export reach this workspace's own bans only; the
+            // platform's global bans are neither exported nor replaced here.
+            ownBans: () => rt.bans.list(),
+            importBans: (entries, opts) => rt.bans.importEntries(entries, opts),
         },
         evaluate: (fake, opts) => deps.pipeline.evaluate(fake, { ...opts, workspace: rt }),
         cacheStats: () => deps.microcache.statsFor(rt.id),

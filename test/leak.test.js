@@ -375,6 +375,49 @@ test('mixed ids: the URL of A with object ids of B finds nothing and changes not
     assert.equal((await request(ctx.ports.proxy, { path: '/x', headers: cfHeaders('beta-needle.test') })).status, 200);
 });
 
+test('ban import and export: the own workspace bans only; B and the platform untouched', async () => {
+    // A platform ban: A sees it read-only in GET /bans, but never exports or replaces it.
+    assert.equal((await admin(ctx, 'POST', '/api/bans/add', { target: '192.0.2.77', reason: 'default-needle-ban' })).status, 200);
+    try {
+        const saved = await call(A.viewer, 'GET', `${A.base}/bans/export?format=json`);
+        assert.equal(saved.status, 200);
+        noLeak(saved, 'json export of A');
+        assert.deepEqual(saved.json.bans.map((b) => b.target), ['203.0.113.111']);
+        const csv = await call(A.viewer, 'GET', `${A.base}/bans/export?format=csv`);
+        noLeak(csv, 'csv export of A');
+        assert.equal(csv.text.includes('192.0.2.77'), false, 'a platform ban in the export of A');
+        // Viewers may export, not import.
+        for (const p of ['/bans/import', '/bans/import/preview']) assert.equal((await call(A.viewer, 'POST', `${A.base}${p}`, { content: 'target\n203.0.113.131' })).status, 403, p);
+        // Targets that are banned in B or on the platform are plain new entries for A:
+        // duplicates are counted against A's own bans only, and replace removes A's own only.
+        const content = 'target,reason\n203.0.113.222,x\n192.0.2.77,y\n203.0.113.131,z\n';
+        const pre = await call(A.editor, 'POST', `${A.base}/bans/import/preview`, { content, mode: 'replace' });
+        assert.equal(pre.status, 200, pre.text);
+        noLeak(pre, 'import preview on A');
+        assert.deepEqual([pre.json.added, pre.json.duplicates, pre.json.removed], [3, 0, 1]);
+        assert.ok(A.rt.bans.get('203.0.113.111'), 'the preview changed A');
+        const imp = await call(A.editor, 'POST', `${A.base}/bans/import`, { content, mode: 'replace' });
+        assert.equal(imp.status, 200, imp.text);
+        noLeak(imp, 'import on A');
+        assert.deepEqual(A.rt.bans.list().map((b) => b.target).sort(), ['192.0.2.77', '203.0.113.131', '203.0.113.222']);
+        // B and the platform are as they were.
+        assert.deepEqual(B.rt.bans.list().map((b) => b.target), ['203.0.113.222']);
+        assert.equal(B.rt.bans.get('203.0.113.222').reason, 'beta-needle-ban');
+        const platform = (await admin(ctx, 'GET', '/api/bans')).json;
+        assert.equal(platform.find((b) => b.target === '192.0.2.77').reason, 'default-needle-ban');
+        assert.equal(platform.some((b) => b.target === '203.0.113.131' || b.target === '203.0.113.222'), false);
+        // The import is in A's audit log.
+        const audit = (await call(A.owner, 'GET', `${A.base}/audit`)).json;
+        assert.ok(audit.some((e) => e.event === 'ban.imported' && e.detail.added === 3 && e.detail.removed === 1));
+        // Round trip: the saved export brings A back.
+        const back = await call(A.owner, 'POST', `${A.base}/bans/import`, { content: saved.text, mode: 'replace' });
+        assert.deepEqual([back.status, back.json.added, back.json.removed], [200, 1, 3]);
+        assert.deepEqual(A.rt.bans.list().map((b) => [b.target, b.reason]), [['203.0.113.111', 'alfa-needle-ban']]);
+    } finally {
+        await admin(ctx, 'POST', '/api/bans/remove', { target: '192.0.2.77' });
+    }
+});
+
 test('path traversal, id guessing, header, query and body tricks', async () => {
     const aId = A.id;
     const bId = B.id;
@@ -616,6 +659,9 @@ test('extra users of the default workspace: its data under their role, nothing o
         ['POST', '/api/whitelist/delete', { ip: '203.0.113.99' }],
         ['POST', '/api/bans/add', { target: '203.0.113.251' }],
         ['POST', '/api/bans/remove', { target: '203.0.113.111' }],
+        ['POST', '/api/bans/import', { content: 'target\n203.0.113.251' }],
+        ['POST', '/api/bans/import', { content: 'target\n203.0.113.251', mode: 'replace' }],
+        ['POST', '/api/bans/import/preview', { content: 'target\n203.0.113.251' }],
         ['POST', '/api/sessions/ban', { sid: 'x' }],
         ['POST', '/api/v1/rules', ruleBody],
         ['POST', '/api/v1/rules/update', { ...ruleBody, id: 'default-needle-rule' }],

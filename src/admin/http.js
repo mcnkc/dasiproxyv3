@@ -14,7 +14,8 @@ class HttpError extends Error {
     }
 }
 
-function readBody(req) {
+// maxBytes: a larger limit for the few routes that take a file (ban import).
+function readBody(req, { maxBytes = MAX_BODY } = {}) {
     return new Promise((resolve, reject) => {
         const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
         let size = 0;
@@ -23,7 +24,7 @@ function readBody(req) {
         req.on('data', (c) => {
             if (tooLarge) return; // keep draining, stop buffering
             size += c.length;
-            if (size > MAX_BODY) {
+            if (size > maxBytes) {
                 tooLarge = true;
                 chunks.length = 0;
                 reject(new HttpError(413, 'body.tooLarge', t('errors.bodyTooLarge')));

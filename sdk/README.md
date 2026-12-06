@@ -44,7 +44,7 @@ try {
 }
 ```
 
-Available: `status()`, `metrics()`, `bans.{list,add,remove}`,
+Available: `status()`, `metrics()`, `bans.{list,add,remove,exportJson,previewImport,import}`,
 `routes.{list,add,remove,setOptions}`, `rules.{list,create,update,remove,toggle}`,
 `cache.{stats,purge}`, `attack.{status,set}`, `config.{export,validate,apply}`,
 and `request(method, path, body)` for anything else in `docs/openapi.yaml`.

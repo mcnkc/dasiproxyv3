@@ -333,6 +333,15 @@ function createApp(options = {}) {
             if (removed && clusterRole && !follower) clusterRole.send({ type: 'unban', target: ip });
             return removed;
         },
+        // Bulk import and export (src/security/ban-transfer.js). The import is
+        // one save of blacklist.json, which followers reload; no ban.created
+        // per entry (the audit event ban.imported stands for the batch).
+        ownBans: () => banStore.list(),
+        importBans(entries, opts) {
+            const r = banStore.importEntries(entries, opts);
+            if (clusterRole && !follower) for (const target of r.removed) clusterRole.send({ type: 'unban', target });
+            return r;
+        },
     };
 
     const limiter = createRateLimiter({

@@ -15,6 +15,7 @@ const path = require('path');
 const { t } = require('../i18n');
 const { canonicalIp } = require('../security/ip');
 const { normalizeTarget } = require('../security/bans');
+const { createBanTransferHandlers } = require('./ban-transfer-handlers');
 const { RuleError, LIMITS: RULE_LIMITS } = require('../rules/schema');
 const { SECRET_KEYS } = require('../config/settings');
 const { normalizeHost } = require('../config/vhosts');
@@ -899,6 +900,8 @@ function createHandlers(b, shared) {
         return out;
     }
 
+    // Bulk ban export and import (ban-transfer-handlers.js).
+    Object.assign(routes, createBanTransferHandlers(b));
     return routes;
 }
 

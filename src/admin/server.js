@@ -41,9 +41,15 @@ const LOOPBACK = new Set(['127.0.0.1', '::1']);
 
 // Only these body fields reach the audit log; passwords, codes and tokens never do.
 const AUDIT_FIELDS = ['ip', 'domain', 'port', 'target', 'reason', 'durationMinutes', 'id', 'version', 'enabled', 'mode', 'action', 'balance', 'prefix', 'username', 'role', 'status', 'name', 'workspaceId', 'tag', 'check', 'auto'];
-function auditDetail(key, body) {
+function auditDetail(key, body, result) {
     if (!body || typeof body !== 'object') return null;
     if (key === 'POST /api/config') return { keys: Object.keys(body) };
+    // A ban import: the outcome, never the file.
+    if (key === 'POST /api/bans/import' && result) {
+        const out = {};
+        for (const f of ['mode', 'format', 'total', 'added', 'removed', 'skipped', 'invalid', 'duplicates']) out[f] = result[f];
+        return out;
+    }
     // The name of a secret, never its value.
     if (key === 'POST /api/v1/secrets') return { name: String(body.name || '').slice(0, 60) };
     const out = {};
@@ -573,7 +579,7 @@ function createDashboardServer(deps) {
 
             const result = await handler(ctx);
             if (entry.audit) {
-                const detail = auditDetail(entry.key, req.parsedBody) || {};
+                const detail = auditDetail(entry.key, req.parsedBody, result) || {};
                 const who = token ? { token: token.id } : session && session.userId !== OWNER_USER ? { user: registry.getUser(session.userId).username } : {};
                 // A workspace's own changes go to its audit log; everything else
                 // to the platform's, with the workspace it was about.

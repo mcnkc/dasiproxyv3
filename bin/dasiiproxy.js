@@ -8,6 +8,8 @@
 //   dasiiproxy status            install summary, and whether the server runs
 //   dasiiproxy add <domain> <port|maintenance>, remove <domain>
 //   dasiiproxy ban <ip|cidr> [--minutes N] [--reason TEXT], unban <ip|cidr>
+//   dasiiproxy bans export [--format json|csv] [--out FILE]
+//   dasiiproxy bans import <FILE> [--format json|csv] [--replace] [--dry-run]
 //   dasiiproxy backup [--out FILE] [--passphrase-stdin]
 //   dasiiproxy restore <FILE> [--passphrase-stdin]
 //   dasiiproxy migrate [--from V2_DIR] [--dry-run]
@@ -16,7 +18,7 @@
 //   dasiiproxy workspace create <name> | list | delete <id|slug>
 //   dasiiproxy user create <username> [--workspace ID|SLUG] [--role owner|editor|viewer]
 //   dasiiproxy user disable|enable|reset-password <username>
-//   add, remove, ban and unban take --workspace <id|slug>
+//   add, remove, ban, unban and bans take --workspace <id|slug>
 //   dasiiproxy migrate-storage --to sqlite|json   (stop the server first)
 //   dasiiproxy config export [--out FILE] | validate FILE | diff FILE | apply FILE [--dry-run]
 //   dasiiproxy upstream add|remove|drain <domain> <host:port|unix:/path> [--weight N] [--backup] [--https] [--insecure] [--undrain]
@@ -38,7 +40,7 @@ function flag(args, name) {
     }
     return undefined;
 }
-const VALUE_FLAGS = /^--(minutes|reason|out|from|weight|to|workspace|role)$/;
+const VALUE_FLAGS = /^--(minutes|reason|out|from|weight|to|workspace|role|format)$/;
 const positional = (args) => args.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUE_FLAGS.test(args[i - 1])));
 const yesNo = (v) => t(v ? 'cli.yes' : 'cli.no');
 
@@ -78,6 +80,51 @@ function genKey() {
     settings.setSecret('dpSessionApiKey', key);
     out(t('cli.keyGenerated', { key }));
     return 0;
+}
+
+// dasiiproxy bans export [--format json|csv] [--out FILE]
+// dasiiproxy bans import FILE [--format json|csv] [--replace] [--dry-run]
+// Export goes to stdout unless --out is given; errors never do.
+const ROW_ERRORS_SHOWN = 20;
+async function bansCommand(args) {
+    const { TransferError, describe } = require('../src/security/ban-transfer');
+    const [sub, file] = positional(args);
+    const format = flag(args, 'format');
+    const workspace = flag(args, 'workspace');
+    try {
+        if (sub === 'export') {
+            const r = cmds.bansExport(dataDir, { format: format || 'json', workspace });
+            const target = flag(args, 'out');
+            if (!target) {
+                process.stdout.write(r.text);
+                return 0;
+            }
+            require('fs').writeFileSync(target, r.text, { mode: 0o600 });
+            out(t('cli.bans.exported', { count: r.count, file: target }));
+            return 0;
+        }
+        if (sub === 'import' && file) {
+            const dryRun = args.includes('--dry-run');
+            const r = await cmds.bansImport(dataDir, file, { format, mode: args.includes('--replace') ? 'replace' : 'merge', dryRun, workspace });
+            out(t(dryRun ? 'cli.bans.preview' : 'cli.bans.imported', r));
+            for (const e of r.errors.slice(0, ROW_ERRORS_SHOWN)) out(t('cli.bans.rowError', { row: e.row, message: describe(e.code) }));
+            if (r.invalid > ROW_ERRORS_SHOWN) out(t('cli.bans.moreErrors', { n: r.invalid - ROW_ERRORS_SHOWN }));
+            if (!dryRun) out(t('cli.reloadHint'));
+            return 0;
+        }
+    } catch (e) {
+        if (e instanceof TransferError) {
+            process.stderr.write(`${describe(e.code)}\n`);
+            return 1;
+        }
+        if (e && (e.code === 'ENOENT' || e.code === 'EISDIR' || e.code === 'EACCES')) {
+            process.stderr.write(`${t('cli.bans.readFailed', { file: String(file) })}\n`);
+            return 1;
+        }
+        throw e;
+    }
+    out(t('cli.bans.usage'));
+    return 1;
 }
 
 async function main(argv) {
@@ -140,6 +187,7 @@ async function main(argv) {
         out(t('cli.reloadHint'));
         return 0;
     }
+    if (cmd === 'bans') return bansCommand(args);
     if (cmd === 'backup' || cmd === 'restore') {
         const passphrase = args.includes('--passphrase-stdin') ? await readStdinLine() : undefined;
         if (cmd === 'backup') {

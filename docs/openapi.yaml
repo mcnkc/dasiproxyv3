@@ -50,6 +50,13 @@ components:
         source: { type: string, enum: [manual, rateLimit, honeypot, dpsession, score] }
         createdAt: { type: integer, description: Unix ms }
         expiresAt: { type: [integer, 'null'], description: Unix ms; null is permanent }
+    BanImport:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, description: 'The file text, at most 1 MiB and 10000 rows. JSON: an export document or a bare array (blacklist.json). CSV: a header row with target (or ip) and optional reason, source, created_at, expires_at' }
+        format: { type: string, enum: [json, csv], description: Guessed from the first character when absent }
+        mode: { type: string, enum: [merge, replace], default: merge, description: replace removes the current bans that are not in the file }
     Rule:
       type: object
       required: [id, name, when, action]
@@ -226,6 +233,22 @@ paths:
       summary: Lift a ban
       requestBody: { content: { application/json: { schema: { type: object, properties: { target: { type: string } } } } } }
       responses: { '200': { description: '{ success, bans }' }, '404': { description: ban.notFound } }
+  /api/bans/export:
+    get:
+      summary: 'Download the ban list (this workspace only; expired bans left out). JSON { dasiiproxy: bans, version: 1, exportedAt, count, bans: [Ban] } or CSV target,reason,source,created_at,expires_at (ISO 8601; a cell starting with = + - @ tab or CR is prefixed with a single quote)'
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
+      responses: { '200': { description: attachment (Content-Disposition), content: { application/json: {}, text/csv: {} } }, '400': { description: ban.export.format } }
+  /api/bans/import/preview:
+    post:
+      summary: Dry run of a ban import; changes nothing
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/BanImport' } } } }
+      responses: { '200': { description: '{ success, dryRun: true, mode, format, total, added, skipped, invalid, duplicates, removed, errors: [{ row, code, message }], errorsTruncated }' }, '400': { description: 'ban.import.* (format, content, empty, json, csv, header, mode)' }, '413': { description: 'body.tooLarge, ban.import.tooLarge, ban.import.tooManyRows' } }
+  /api/bans/import:
+    post:
+      summary: 'Import bans from a JSON or CSV file. Invalid rows are reported and skipped, expired ones skipped, targets already banned (merge) or repeated in the file are duplicates. One save for the batch; no ban.created per entry, one audit event ban.imported. Cloudflare ban sync picks the new bans up on its next run'
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/BanImport' } } } }
+      responses: { '200': { description: 'as the preview, with dryRun false; added and removed are what was stored' }, '400': { description: 'ban.import.*' }, '413': { description: 'body.tooLarge, ban.import.tooLarge, ban.import.tooManyRows' } }
   /api/blacklist: { get: { summary: Ban targets only (v2 shape), responses: { '200': { description: ok } } } }
   /api/decisions:
     get:
@@ -516,6 +539,8 @@ paths:
     get: { summary: 'Workspace-scoped GET /api/blacklist: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/bans:
     get: { summary: 'Workspace-scoped GET /api/bans: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
+  /api/v1/workspaces/{id}/bans/export:
+    get: { summary: 'Workspace-scoped GET /api/bans/export: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/attack:
     get: { summary: 'Workspace-scoped GET /api/v1/attack: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/score:
@@ -582,6 +607,10 @@ paths:
     post: { summary: 'Workspace-scoped POST /api/bans/add: the same request and answer, for workspace {id}. Needs: editor or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: editor, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/bans/remove:
     post: { summary: 'Workspace-scoped POST /api/bans/remove: the same request and answer, for workspace {id}. Needs: editor or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: editor, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
+  /api/v1/workspaces/{id}/bans/import/preview:
+    post: { summary: 'Workspace-scoped POST /api/bans/import/preview: the same request and answer, for workspace {id}. Needs: editor or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: editor, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
+  /api/v1/workspaces/{id}/bans/import:
+    post: { summary: 'Workspace-scoped POST /api/bans/import: the same request and answer, for workspace {id}. Needs: editor or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: editor, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/sessions/ban:
     post: { summary: 'Workspace-scoped POST /api/sessions/ban: the same request and answer, for workspace {id}. Needs: editor or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: editor, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/sessions/unban:
@@ -710,6 +739,7 @@ x-routes:
   - { method: GET, path: '/api/whitelist', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/whitelist' }
   - { method: GET, path: '/api/blacklist', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/blacklist' }
   - { method: GET, path: '/api/bans', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/bans' }
+  - { method: GET, path: '/api/bans/export', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/bans/export' }
   - { method: GET, path: '/api/v1/attack', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/attack' }
   - { method: GET, path: '/api/v1/score', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/score' }
   - { method: GET, path: '/api/v1/score/top', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/score/top' }
@@ -739,6 +769,8 @@ x-routes:
   - { method: POST, path: '/api/whitelist/delete', level: workspace, role: editor, scope: 'admin', scoped: '/api/v1/workspaces/{id}/whitelist/delete' }
   - { method: POST, path: '/api/bans/add', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/bans/add' }
   - { method: POST, path: '/api/bans/remove', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/bans/remove' }
+  - { method: POST, path: '/api/bans/import/preview', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/bans/import/preview' }
+  - { method: POST, path: '/api/bans/import', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/bans/import' }
   - { method: POST, path: '/api/sessions/ban', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/sessions/ban' }
   - { method: POST, path: '/api/sessions/unban', level: workspace, role: editor, scope: 'bans:write', scoped: '/api/v1/workspaces/{id}/sessions/unban' }
   - { method: POST, path: '/api/v1/rules', level: workspace, role: editor, scope: 'rules:write', scoped: '/api/v1/workspaces/{id}/rules' }

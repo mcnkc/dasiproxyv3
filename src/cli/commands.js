@@ -12,6 +12,7 @@ const { createSettings } = require('../config/settings');
 const { createVhostStore, normalizeHost, parsePort } = require('../config/vhosts');
 const { parseTarget, cleanUpstream } = require('../proxy/upstreams');
 const { createBanStore, normalizeTarget } = require('../security/bans');
+const transfer = require('../security/ban-transfer');
 const { hashPasswordSync } = require('../admin/password');
 const { writeFileAtomicSync } = require('../util/atomic-write');
 const { createLogger } = require('../logging/logger');
@@ -146,6 +147,32 @@ async function unban(dataDir, target, { workspace } = {}) {
     const ok = store.remove(target);
     await store.flush();
     return ok;
+}
+
+// ---- bulk ban export and import (src/security/ban-transfer.js), the same
+// checks and limits as the API. Throws TransferError for a bad file.
+function bansExport(dataDir, { format = 'json', workspace } = {}) {
+    if (format !== 'json' && format !== 'csv') throw new transfer.TransferError('ban.import.format');
+    const store = createBanStore({ file: scope(dataDir, workspace).bansFile, log: quiet });
+    store.load();
+    const now = Date.now();
+    const list = store.list();
+    return { text: format === 'csv' ? transfer.exportCsv(list, { now }) : transfer.exportJson(list, { now }), count: list.filter((e) => e.expiresAt === null || e.expiresAt > now).length };
+}
+
+async function bansImport(dataDir, file, { format, mode = 'merge', dryRun = false, workspace } = {}) {
+    const sc = scope(dataDir, workspace);
+    if (fs.statSync(file).size > transfer.MAX_IMPORT_BYTES) throw new transfer.TransferError('ban.import.tooLarge', 413);
+    const read = transfer.readImport(fs.readFileSync(file, 'utf8'), format);
+    const store = createBanStore({ file: sc.bansFile, log: quiet });
+    store.load();
+    const plan = transfer.planImport(read.rows, store.list(), { mode });
+    const out = { format: read.format, mode, dryRun, ...plan.counts, errors: plan.errors };
+    if (dryRun) return out;
+    if (!sc.ctx.isDefault) sc.repo.ensure(sc.ctx);
+    const done = store.importEntries(plan.entries, { replace: mode === 'replace' });
+    await store.flush();
+    return { ...out, added: done.added, removed: done.removed.length };
 }
 
 function workspaceCreate(dataDir, name) {
@@ -525,4 +552,4 @@ function configApply(dataDir, file, { dryRun = false } = {}) {
     return { ...r, ...done };
 }
 
-module.exports = { workspaceCreate, workspaceList, workspaceDelete, userCreate, userDisable, userResetPassword, multiUser, migrateStorageCmd, configExport, configCheck, configDiff, configApply, status, addRoute, removeRoute, ban, unban, createBackup, readBackup, restoreBackup, migrate, attackRequest, attackStatus, upstreamChange, STATE_FILES };
+module.exports = { workspaceCreate, workspaceList, workspaceDelete, userCreate, userDisable, userResetPassword, multiUser, migrateStorageCmd, configExport, configCheck, configDiff, configApply, status, addRoute, removeRoute, ban, unban, bansExport, bansImport, createBackup, readBackup, restoreBackup, migrate, attackRequest, attackStatus, upstreamChange, STATE_FILES };

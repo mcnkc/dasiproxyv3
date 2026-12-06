@@ -294,6 +294,119 @@
         done.addEventListener('click', close);
     }
 
+    // ------------------------------------------- ban import and export
+    // Buttons for the Yasaklar page head: download the ban list as JSON or
+    // CSV, import a file (preview first, then confirm). After an import the
+    // page is drawn again, whatever list view it has.
+    const BAN_IMPORT_MAX_BYTES = 1024 * 1024;
+    const BAN_IMPORT_ERRORS_SHOWN = 20;
+    function banTransferActions() {
+        async function download(format) {
+            let res;
+            try {
+                res = await fetch(scopedPath(`/api/bans/export?format=${format}`, 'GET'), { credentials: 'same-origin' });
+            } catch {
+                return fail(new ApiError(0, t('ui.common.serverUnreachable'), 'network'));
+            }
+            if (!res.ok) {
+                let data = null;
+                try {
+                    data = await res.json();
+                } catch {
+                    data = null;
+                }
+                if (res.status === 401) showLogin();
+                return fail(new ApiError(res.status, (data && data.error) || t('ui.common.failed'), data && data.code));
+            }
+            const blob = await res.blob();
+            const name = (/filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1] || `dasiiproxy-bans.${format}`;
+            const url = URL.createObjectURL(blob);
+            const a = h('a', { attrs: { href: url, download: name } });
+            document.body.append(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        const jsonBtn = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.bans.transfer.exportJson'), attrs: { type: 'button' } });
+        const csvBtn = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.bans.transfer.exportCsv'), attrs: { type: 'button' } });
+        const importBtn = h('button', { class: 'btn btn--primary btn--compact', text: t('ui.bans.transfer.import'), attrs: { type: 'button', 'data-write': true } });
+        jsonBtn.addEventListener('click', () => download('json'));
+        csvBtn.addEventListener('click', () => download('csv'));
+        importBtn.addEventListener('click', openBanImport);
+        // Importing is an editor's job; the default workspace's extra members cannot change its bans.
+        if (!roleAtLeast('editor') || defaultMember()) importBtn.hidden = true;
+        return h('div', { class: 'page-head__actions' }, [jsonBtn, csvBtn, importBtn]);
+    }
+
+    function openBanImport() {
+        const titleId = `dlg-${Math.random().toString(36).slice(2)}`;
+        const fileInput = h('input', { class: 'input', attrs: { type: 'file', accept: '.json,.csv,application/json,text/csv' } });
+        const mode = select([['merge', t('ui.bans.transfer.merge')], ['replace', t('ui.bans.transfer.replace')]], 'merge');
+        const result = h('div', { attrs: { 'aria-live': 'polite' } });
+        const cancelBtn = h('button', { class: 'btn btn--secondary', text: t('ui.common.cancel'), attrs: { type: 'button', 'data-autofocus': true } });
+        const okBtn = h('button', { class: 'btn btn--primary', text: t('ui.bans.transfer.confirm'), attrs: { type: 'button', disabled: true } });
+        const dialog = h('div', { class: 'dialog dialog--wide', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId } }, [
+            h('h2', { text: t('ui.bans.transfer.previewTitle'), attrs: { id: titleId } }),
+            h('p', { text: t('ui.bans.transfer.desc') }),
+            field('ui.bans.transfer.file', fileInput),
+            field('ui.bans.transfer.mode', mode),
+            result,
+            h('p', { class: 'muted', text: t('ui.bans.transfer.cloudflareNote') }),
+            h('div', { class: 'dialog__actions' }, [cancelBtn, okBtn]),
+        ]);
+        const close = openLayer(dialog);
+        cancelBtn.addEventListener('click', close);
+        // The request for the chosen file and mode; null until a file is read.
+        let request = null;
+        let seq = 0;
+        async function preview() {
+            const mine = ++seq;
+            okBtn.disabled = true;
+            request = null;
+            clear(result);
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) return;
+            if (file.size > BAN_IMPORT_MAX_BYTES) return result.append(h('p', { text: t('ui.bans.transfer.fileTooLarge') }));
+            const lower = file.name.toLowerCase();
+            const body = { content: await file.text(), mode: mode.value, ...(lower.endsWith('.csv') ? { format: 'csv' } : lower.endsWith('.json') ? { format: 'json' } : {}) };
+            let r;
+            try {
+                r = await api('POST', '/api/bans/import/preview', body);
+            } catch (e) {
+                if (mine === seq) result.append(h('p', { text: e.message }));
+                return;
+            }
+            if (mine !== seq) return;
+            result.append(h('p', { text: t('ui.bans.transfer.previewBody', r) }));
+            if (r.mode === 'replace' && r.removed) result.append(h('p', { text: t('ui.bans.transfer.previewRemoved', r) }));
+            if (r.errors.length) {
+                const list = h('ul', { class: 'muted' });
+                for (const e of r.errors.slice(0, BAN_IMPORT_ERRORS_SHOWN)) list.append(h('li', { text: t('ui.bans.transfer.rowError', { row: e.row, message: e.message }) }));
+                if (r.invalid > BAN_IMPORT_ERRORS_SHOWN) list.append(h('li', { text: t('ui.bans.transfer.moreErrors') }));
+                result.append(list);
+            }
+            if (!r.added && !r.removed) return result.append(h('p', { text: t('ui.bans.transfer.nothing') }));
+            request = body;
+            okBtn.className = `btn ${r.removed ? 'btn--danger' : 'btn--primary'}`;
+            okBtn.disabled = false;
+        }
+        fileInput.addEventListener('change', preview);
+        mode.addEventListener('change', preview);
+        okBtn.addEventListener('click', async () => {
+            if (!request) return;
+            okBtn.disabled = true;
+            try {
+                const r = await api('POST', '/api/bans/import', request);
+                toast(t('ui.bans.transfer.done', r));
+                close();
+                if (state.page === 'bans') route();
+            } catch (e) {
+                fail(e);
+                okBtn.disabled = false;
+            }
+        });
+    }
+
     // ---------------------------------------------------------- form bits
     function field(labelKey, input, hintKey) {
         return h('label', { class: 'field' }, [h('span', { text: t(labelKey) }), input, hintKey ? h('small', { text: t(hintKey) }) : null]);
@@ -1847,7 +1960,7 @@
 
     // -------------------------------------------------------------- bans
     function renderBans(root) {
-        root.append(pageHead(t('ui.titles.bans'), t('ui.bans.subtitle')));
+        root.append(pageHead(t('ui.titles.bans'), t('ui.bans.subtitle'), banTransferActions()));
         const target = input({ placeholder: t('ui.bans.targetPlaceholder'), spellcheck: 'false', autocomplete: 'off', required: true });
         const reason = input({ placeholder: t('ui.bans.reasonPlaceholder'), maxlength: 200 });
         const dur = select([['10', t('ui.bans.d10m')], ['60', t('ui.bans.d1h')], ['1440', t('ui.bans.d24h')], ['10080', t('ui.bans.d7d')], ['0', t('ui.bans.dForever')]], '60');

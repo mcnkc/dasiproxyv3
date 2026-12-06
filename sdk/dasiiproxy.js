@@ -47,6 +47,11 @@ class DasiiClient {
             },
             add: (target, { minutes = 0, reason = '' } = {}) => post('/api/bans/add', { target, durationMinutes: minutes, reason }),
             remove: (target) => post('/api/bans/remove', { target }),
+            // Bulk transfer: the JSON export document, and an import of a JSON
+            // or CSV file's text ({ format, mode: 'merge' | 'replace' }).
+            exportJson: () => get('/api/bans/export?format=json'),
+            previewImport: (content, { format, mode = 'merge' } = {}) => post('/api/bans/import/preview', { content, format, mode }),
+            import: (content, { format, mode = 'merge' } = {}) => post('/api/bans/import', { content, format, mode }),
         };
         this.routes = {
             list: () => get('/api/v1/routes'),

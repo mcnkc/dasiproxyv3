@@ -13,6 +13,36 @@ journalctl -u dasiiproxy -f             # logs
 Hot reload (`hotDomainDetect`) watches the data directory, so manual edits
 of `config.json`, `vhosts.json` and `blacklist.json` apply within a second.
 
+## Moving bans between servers
+
+```sh
+dasiiproxy bans export --format csv > bans.csv     # or --format json, --out FILE
+dasiiproxy bans import bans.csv --dry-run          # counts and row errors, no change
+dasiiproxy bans import bans.csv                    # merge (default)
+dasiiproxy bans import bans.json --replace         # the file becomes the whole list
+```
+
+The same is on the Yasaklar page (JSON / CSV download, import with a
+preview) and in the API: `GET /api/bans/export?format=json|csv`,
+`POST /api/bans/import/preview` and `POST /api/bans/import` with
+`{ content, format, mode }` (editor role, `bans:write` token scope).
+
+- JSON is the export document or a bare array like `blacklist.json`; CSV
+  needs a header row with `target` (or `ip`) and may have `reason`,
+  `source`, `created_at`, `expires_at` (ISO 8601 or Unix ms; empty = permanent).
+- Each row is checked: invalid IPs or ranges are reported and skipped,
+  expired bans skipped, targets already banned (merge) or repeated in the
+  file counted as duplicates. Limits: 1 MiB and 10 000 rows per file.
+- CSV cells that start with `=`, `+`, `-`, `@`, tab or CR are exported with a
+  leading `'` so spreadsheets do not run them as formulas; import removes it.
+- Inside a workspace, export and import cover that workspace's own bans;
+  the platform's global bans are not exported or replaced.
+- An import is one save of the ban file and one `ban.imported` audit entry
+  (and webhook), not one `ban.created` per row. Cloudflare ban sync is not
+  called; the platform's sync loop picks the new bans up on its next run
+  (at most 100 changes per run, `maxRules` in total), and a workspace syncs
+  from its Entegrasyonlar page as before.
+
 ## Backups
 
 ```sh
