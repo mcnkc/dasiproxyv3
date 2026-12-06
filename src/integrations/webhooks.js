@@ -14,9 +14,13 @@
 //
 // Retry policy: network errors, timeouts, 5xx, 408 and 429 are retried up
 // to 3 times, after 1 s, 10 s and 60 s (each +-20 % jitter). A Retry-After
-// answer (seconds or HTTP date) replaces the scheduled delay, capped at
-// 2 minutes. Other answers (3xx, other 4xx) and refused (internal)
-// addresses are final. Deliveries wait in memory (at most 1000 pending,
+// answer (seconds or HTTP date) can only lengthen the scheduled delay
+// (capped at 2 minutes), so "Retry-After: 0" cannot burn every try at once.
+// Other answers (3xx, other 4xx), refused (internal) addresses and
+// certificate errors are final. A retry is dropped (counted as failed) when
+// its hook was removed, disabled or got another URL in the meantime. Each
+// try has a total deadline (timeoutMs), also for a receiver that trickles
+// its answer. Deliveries wait in memory (at most 1000 pending,
 // newer events are dropped beyond that) and never block the caller; the
 // last 50 results are kept for the status view and every final failure is
 // logged.
@@ -31,9 +35,12 @@ const RETRY_MS = [1000, 10000, 60000];
 const JITTER = 0.2;
 const MAX_RETRY_AFTER_MS = 120000;
 
+// TLS certificate problems do not fix themselves within two minutes.
+const TLS_FINAL = /^(?:ERR_TLS_|CERT_|DEPTH_ZERO|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|SELF_SIGNED|ERR_SSL_)/;
+
 // True when another try may succeed.
 function retryable(err, status) {
-    if (err) return err.code !== 'EBLOCKED';
+    if (err) return err.code !== 'EBLOCKED' && !TLS_FINAL.test(String(err.code || ''));
     return status >= 500 || status === 429 || status === 408;
 }
 
@@ -72,17 +79,31 @@ function createWebhooks({
     }
 
     function delayFor(tries, info) {
+        const scheduled = Math.max(0, Math.round(retryDelays[tries] * (1 + (random() * 2 - 1) * JITTER)));
         const after = retryAfterMs(info && info.retryAfter, now());
-        if (after !== null) return Math.min(after, maxRetryAfterMs);
-        return Math.max(0, Math.round(retryDelays[tries] * (1 + (random() * 2 - 1) * JITTER)));
+        return after === null ? scheduled : Math.min(Math.max(after, scheduled), maxRetryAfterMs);
+    }
+
+    function fail(hook, payload, tries, err, status, again) {
+        queued--;
+        counters.failed++;
+        const error = err ? String(err.message || err).slice(0, 120) : null;
+        record({ hook: hook.id, event: payload.event, id: payload.id, time: now(), status: status || 0, error, tries: tries + 1 });
+        // Only the hook id is logged: the URL may carry a token.
+        const reason = err ? err.code || error : `HTTP ${status}`;
+        log.error(`[WEBHOOK] delivery ${payload.id} to hook ${hook.id} (${payload.event}) failed after ${tries + 1} ${tries ? 'tries' : 'try'}${again ? '' : ', not retried'}: ${reason}`);
     }
 
     function attempt(hook, payload, body, tries) {
+        // A retry only goes to a hook that still exists with the same URL.
+        if (tries > 0 && !hooks().some((h) => h.id === hook.id && h.url === hook.url)) {
+            return fail(hook, payload, tries - 1, Object.assign(new Error('hook removed or changed'), { code: 'EHOOKGONE' }), 0, false);
+        }
         const ts = String(Math.floor(now() / 1000));
         const headers = { 'Content-Type': 'application/json', 'X-Dasii-Event': payload.event, 'X-Dasii-Delivery': payload.id, 'X-Dasii-Timestamp': ts };
         const secret = getConfig().notifyWebhookSecret;
         if (secret) headers['X-Dasii-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex')}`;
-        send(hook.url, body, headers, (err, status, info) => {
+        const done = (err, status, info) => {
             if (!err && status >= 200 && status < 300) {
                 queued--;
                 counters.delivered++;
@@ -96,14 +117,14 @@ function createWebhooks({
                 if (timer && typeof timer.unref === 'function') timer.unref();
                 return;
             }
-            queued--;
-            counters.failed++;
-            const error = err ? String(err.message || err).slice(0, 120) : null;
-            record({ hook: hook.id, event: payload.event, id: payload.id, time: now(), status: status || 0, error, tries: tries + 1 });
-            // Only the hook id is logged: the URL may carry a token.
-            const reason = err ? err.code || error : `HTTP ${status}`;
-            log.error(`[WEBHOOK] delivery ${payload.id} to hook ${hook.id} (${payload.event}) failed after ${tries + 1} ${tries ? 'tries' : 'try'}${again ? '' : ', not retried'}: ${reason}`);
-        });
+            fail(hook, payload, tries, err, status, again);
+        };
+        // A sender that throws must not leave the delivery counted as queued.
+        try {
+            send(hook.url, body, headers, done);
+        } catch (e) {
+            done(e, 0);
+        }
     }
 
     function emit(event, data) {
@@ -157,6 +178,10 @@ function createSend({ request = https.request, lookup = safeLookup, checkUrl = u
         });
         if (guard) guard(req);
         req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+        // The socket timeout only covers idle gaps: a total deadline too.
+        const deadline = setTimeout(() => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })), timeoutMs);
+        if (typeof deadline.unref === 'function') deadline.unref();
+        req.on('close', () => clearTimeout(deadline));
         req.on('error', (e) => end(e, 0));
         req.end(body);
     };

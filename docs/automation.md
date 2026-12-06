@@ -44,13 +44,15 @@ that raised the event. Retries:
 | Answer | Retried |
 | --- | --- |
 | 2xx | no, delivered |
-| network error, timeout (10 s), 5xx, 408, 429 | yes |
-| 3xx, other 4xx, internal address refused | no, final |
+| network error, timeout (10 s for the whole try), 5xx, 408, 429 | yes |
+| 3xx, other 4xx, internal address refused, TLS certificate error | no, final |
 
 - Up to 3 retries (4 tries in all) after 1 s, 10 s and 60 s, each with
   ±20 % jitter so many hooks do not retry in step.
-- A `Retry-After` header (seconds or an HTTP date) replaces the scheduled
-  delay, capped at 2 minutes.
+- A `Retry-After` header (seconds or an HTTP date) can lengthen the
+  scheduled delay, never shorten it, capped at 2 minutes.
+- A retry is dropped (counted in `failed`) when its hook was removed,
+  disabled or got another URL in the meantime.
 - Every try sends the same body and the same `X-Dasii-Delivery` id; drop
   duplicates by that id. `X-Dasii-Timestamp` and the signature are made
   fresh for each try, so check the signature against the timestamp it

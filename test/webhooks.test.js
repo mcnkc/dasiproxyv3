@@ -244,3 +244,54 @@ test('jitter stays within +-20 % of the schedule; pending deliveries are bounded
     assert.equal(hooks.status().queued, 2);
     assert.equal(hooks.status().dropped, 1);
 });
+
+test('review fixes: Retry-After never shortens, TLS errors final, removed hook drops its retry, throwing sender, total deadline', async () => {
+    const run = (cfg, send, setTimer) => {
+        const errors = [];
+        const hooks = createWebhooks({ getConfig: () => cfg.value, log: { error: (m) => errors.push(m) }, random: () => 0.5, send, setTimer });
+        return { hooks, errors };
+    };
+    // Retry-After: 0 keeps the schedule.
+    const delays = [];
+    const cfg = { value: { webhooks: [{ id: 'a', url: 'https://a.example.com/' }] } };
+    run(cfg, (u, b, h, done) => done(null, 503, { retryAfter: '0' }), (fn, ms) => (delays.push(ms), fn())).hooks.emit('x', {});
+    assert.deepEqual(delays, [1000, 10000, 60000]);
+    // Certificate errors are final.
+    assert.equal(retryable(Object.assign(new Error('expired'), { code: 'CERT_HAS_EXPIRED' }), 0), false);
+    assert.equal(retryable(Object.assign(new Error('alt'), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 0), false);
+    assert.equal(retryable(Object.assign(new Error('self'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), 0), false);
+    // A hook removed (or given another URL) before its retry gets no more tries.
+    let sends = 0;
+    const pending = [];
+    const removed = run(cfg, (u, b, h, done) => (sends++, done(null, 500)), (fn) => pending.push(fn));
+    removed.hooks.emit('x', {});
+    cfg.value = { webhooks: [{ id: 'a', url: 'https://other.example.com/' }] };
+    pending.shift()();
+    assert.equal(sends, 1);
+    assert.deepEqual([removed.hooks.status().queued, removed.hooks.status().failed], [0, 1]);
+    assert.match(removed.errors[0], /EHOOKGONE/);
+    // A sender that throws does not leave the delivery queued.
+    const thrown = run({ value: { webhooks: [{ id: 'a', url: 'https://a.example.com/' }] } }, () => {
+        throw Object.assign(new Error('boom'), { code: 'EBLOCKED' });
+    }, () => {});
+    assert.doesNotThrow(() => thrown.hooks.emit('x', {}));
+    assert.equal(thrown.hooks.status().queued, 0);
+    // A receiver that sends headers and trickles the body hits the total deadline.
+    const server = http.createServer((req, res) => {
+        req.resume();
+        res.writeHead(200);
+        const iv = setInterval(() => res.write('.'), 50);
+        res.on('close', () => clearInterval(iv));
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+        const send = localSend(server.address().port, { timeoutMs: 300 });
+        const started = Date.now();
+        const err = await new Promise((resolve) => send('https://t.example.com/', '{}', {}, (e) => resolve(e)));
+        assert.equal(err && err.code, 'ETIMEDOUT');
+        assert.ok(Date.now() - started < 3000);
+    } finally {
+        server.closeAllConnections();
+        await new Promise((r) => server.close(r));
+    }
+});
