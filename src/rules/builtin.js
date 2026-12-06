@@ -96,7 +96,7 @@ function builtinEntries(config, priorityOverride = {}) {
             mode: wafMode === 'monitor' ? 'monitor' : 'enforce',
             run(f, env) {
                 if (wafMode === 'off') return SKIP;
-                const rule = waf.inspect(f.req.url);
+                const rule = waf.inspect(f.req.url) || waf.inspectHeaders(f.req.headers);
                 if (rule === 'bad-encoding') return { result: 'match', detail: rule, decision: reject(400, 'waf.badEncoding') };
                 if (rule === 'too-long') return { result: 'match', detail: rule, decision: reject(414, 'waf.tooLong') };
                 if (rule && wafMode === 'block') return { result: 'match', detail: rule, decision: reject(403, 'waf.blocked', { rule }) };

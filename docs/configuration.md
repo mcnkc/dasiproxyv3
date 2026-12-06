@@ -50,7 +50,7 @@ with types and ranges. Unknown keys are rejected.
 | `rateLimit` | `{limit, window}` | `{120, 60000}` | Requests per window (ms) per client (IPv4 address or IPv6 /64). Over the limit: 429. |
 | `rateLimitBanMultiplier` | int 0-1000 | `5` | Above `limit x multiplier` the client is banned for 10 min, then 1 h, then 24 h (strikes remembered for 24 h). `0` disables auto-bans. |
 | `ipWhitelist` | IP/CIDR[] | `[]` | Skips blacklist, rate limit, honeypots and global maintenance. |
-| `wafMode` | `block`/`monitor`/`off` | `block` | URL WAF: traversal, dotfiles, system files, SQLi, XSS, PHP injection, null bytes. `monitor` only logs. |
+| `wafMode` | `block`/`monitor`/`off` | `block` | URL WAF: traversal, dotfiles, system files, SQLi, XSS, PHP injection, null bytes, Log4Shell (also in header values), SSRF (URL-valued query parameters aimed at cloud metadata or loopback), CRLF injection. Rule names in logs and traces: `traversal`, `dotfile`, `system-file`, `sqli`, `xss`, `php-injection`, `null-byte`, `log4shell`, `ssrf`, `crlf`. `monitor` only logs. |
 | `honeypotEnabled` | bool | `true` | Scanner paths (`/wp-login.php`, `/phpmyadmin`, `/.git/config`, ...) answer 403. |
 | `honeypotBanMinutes` | int | `60` | Temporary ban for a honeypot hit. Requests from browsers (`Sec-Fetch-Site`) are never banned. `0`: 403 only. |
 | `honeypotPaths` | path[] | built-in list | Replace the honeypot path list. |

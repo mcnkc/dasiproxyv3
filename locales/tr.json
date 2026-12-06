@@ -482,7 +482,7 @@
             "multiplier": "Yasak çarpanı",
             "multiplierHint": "Sınırın kaç katında otomatik yasak başlar. 0 otomatik yasağı kapatır.",
             "wafTitle": "WAF",
-            "wafDesc": "URL'deki saldırı kalıplarını (dizin gezme, SQL ve betik enjeksiyonu…) yakalar.",
+            "wafDesc": "URL'deki ve başlıklardaki saldırı kalıplarını (dizin gezme, SQL ve betik enjeksiyonu, SSRF, Log4Shell, CRLF…) yakalar.",
             "wafBlock": "Engelle",
             "wafMonitor": "Yalnızca izle",
             "wafOff": "Kapalı",
