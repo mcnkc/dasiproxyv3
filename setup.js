@@ -7,7 +7,7 @@
 const https = require('https');
 const crypto = require('crypto');
 const path = require('path');
-const { t } = require('./src/i18n');
+const { t, setLocale, localeFromConfig, LOCALES } = require('./src/i18n');
 const { createSettings, ValidationError } = require('./src/config/settings');
 const { hashPassword, hashPasswordSync, passwordProblem } = require('./src/admin/password');
 const { generateApiKey } = require('./src/sessions/api');
@@ -26,6 +26,7 @@ function parseArgs(argv) {
         else if (a === '--no-access-logs') opts.accessLogs = false;
         else if (a === '--whitelist') opts.whitelist.push(...String(argv[++i] || '').split(','));
         else if (a === '--gen-key') opts.genKey = true;
+        else if (a === '--language') opts.language = String(argv[++i] || '');
         else throw new Error(`unknown option: ${a}`);
     }
     return opts;
@@ -68,12 +69,21 @@ function sendWebhookCode(webhookUrl) {
 }
 
 async function main(argv) {
+    const dataDir = process.env.DASIIPROXY_DATA_DIR || __dirname;
+    // Help and prompts in the configured language, or the one asked for.
+    localeFromConfig(dataDir);
     const opts = parseArgs(argv);
+    if (opts.language !== undefined) {
+        if (!LOCALES.includes(opts.language)) {
+            console.log(t('setup.languageInvalid', { languages: LOCALES.join(', ') }));
+            return 1;
+        }
+        setLocale(opts.language);
+    }
     if (opts.help) {
         console.log(t('setup.help'));
         return 0;
     }
-    const dataDir = process.env.DASIIPROXY_DATA_DIR || __dirname;
     const settings = createSettings({ dataDir, hashLegacyPassword: hashPasswordSync });
     settings.load();
     const cur = settings.get();
@@ -94,6 +104,7 @@ async function main(argv) {
     console.log(t('setup.intro', { dir: path.resolve(dataDir) }));
 
     const patch = {};
+    if (opts.language) patch.language = opts.language;
     if (opts.nonInteractive) {
         if (opts.blockAIBots) patch.blockAIBots = true;
         if (opts.accessLogs === false) patch.enableAccessLogs = false;

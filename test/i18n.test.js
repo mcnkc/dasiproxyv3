@@ -127,8 +127,10 @@ test('language end to end: setting -> dashboard strings, <html lang> and API err
         const bad = await admin(ctx, 'POST', '/api/config', { language: 'de' });
         assert.equal(bad.status, 400);
         assert.equal(bad.json.error, 'Invalid value: language');
-        // The Turkish dictionary stays reachable as a file.
+        // The Turkish dictionary stays reachable as a file; English is
+        // served only through locale.json.
         assert.equal((await request(port, { path: '/assets/tr.json' })).json.ui.titles.settings, 'Ayarlar');
+        assert.equal((await request(port, { path: '/assets/en.json' })).status, 404);
 
         // And back.
         await admin(ctx, 'POST', '/api/config', { language: 'tr' });
@@ -155,6 +157,17 @@ test('the public status page follows the language', () => {
         assert.ok(en.includes(loadLocale('en').status.noRoutes));
         setLocale('tr');
         assert.match(render(), /<html lang="tr">/);
+        // Uptime in the page's own number format.
+        const up = createStatusPage({ getConfig: () => ({ statusPage: { enabled: true, host: 'status.test', routes: ['a.test'] } }), stateOf: () => 'up', normalizeHost, now: () => 0 });
+        up.tick();
+        const page = () => {
+            let body = '';
+            up.handle({ method: 'GET', url: '/' }, { writeHead() {}, end: (b) => (body = String(b)) });
+            return body;
+        };
+        assert.ok(page().includes('%100,00'));
+        setLocale('en');
+        assert.ok(page().includes('100.00%'));
     } finally {
         setLocale('tr');
     }
@@ -166,4 +179,30 @@ test('the dashboard loads the configured dictionary and sets <html lang>', () =>
     assert.match(js, /document\.documentElement\.lang = lang/);
     assert.doesNotMatch(js, /Format\('tr|toLocale\w*Case\('tr/, 'number and date formats follow the language');
     assert.match(js, /saveConfig\(\{ language: language\.value \}\)/);
+});
+
+test('en.json is English: no Turkish letters outside the language names', () => {
+    for (const [key, v] of entries(loadLocale('en'))) {
+        if (key.startsWith('ui.settings.languages.')) continue;
+        assert.doesNotMatch(v, /[\u00e7\u011f\u0131\u00f6\u015f\u00fc\u00c7\u011e\u0130\u00d6\u015e\u00dc]/, key);
+    }
+});
+
+test('the CLI and setup.js speak the configured language from the first line', () => {
+    const { execFileSync } = require('child_process');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-lang-'));
+    const run = (file, args) => execFileSync(process.execPath, [path.join(__dirname, '..', file), ...args], { env: { ...process.env, DASIIPROXY_DATA_DIR: dir }, encoding: 'utf8' });
+    try {
+        fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ language: 'en' }));
+        assert.equal(run('bin/dasiiproxy.js', ['--help']).trim(), loadLocale('en').cli.usage.trim());
+        assert.equal(run('setup.js', ['--help']).trim(), loadLocale('en').setup.help.trim());
+        // --language wins over the file, before the help is printed.
+        assert.equal(run('setup.js', ['--language', 'tr', '--help']).trim(), loadLocale('tr').setup.help.trim());
+        fs.writeFileSync(path.join(dir, 'config.json'), '{ broken');
+        assert.equal(run('bin/dasiiproxy.js', ['--help']).trim(), loadLocale('tr').cli.usage.trim());
+        assert.throws(() => run('setup.js', ['--language', 'de', '--help']), (e) => e.status === 1 && /tr, en/.test(e.stdout));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        setLocale('tr');
+    }
 });

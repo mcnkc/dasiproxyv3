@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// dasiiproxy command line. User-facing output comes from locales/<language>.json.
-// dasiiproxy command line. User-facing output is Turkish (locales/tr.json).
+
+// dasiiproxy command line. User-facing output comes from locales/<language>.json
+// (the `language` setting, read from config.json before anything is printed).
 //   dasiiproxy set-password      prompt (hidden) and store a scrypt hash
 //   dasiiproxy set-password --stdin   read the password from stdin (scripts)
 //   dasiiproxy gen-key           create a new dpsession API key (shown once)
@@ -25,7 +26,7 @@
 // Data directory: DASIIPROXY_DATA_DIR or the install directory.
 
 const path = require('path');
-const { t } = require('../src/i18n');
+const { t, localeFromConfig } = require('../src/i18n');
 const { createSettings } = require('../src/config/settings');
 const { hashPassword, hashPasswordSync, passwordProblem } = require('../src/admin/password');
 const { generateApiKey } = require('../src/sessions/api');
@@ -150,6 +151,7 @@ async function bansCommand(args) {
 }
 
 async function main(argv) {
+    localeFromConfig(dataDir);
     const [cmd, ...args] = argv;
     if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
         out(t('cli.usage'));

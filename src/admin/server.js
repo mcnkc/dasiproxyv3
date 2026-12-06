@@ -64,7 +64,6 @@ const STATIC_FILES = {
     '/assets/rules-form.js': { file: 'public/rules-form.js', type: 'text/javascript; charset=utf-8' },
     '/assets/password-gen.js': { file: 'public/password-gen.js', type: 'text/javascript; charset=utf-8' },
     '/assets/tr.json': { file: 'locales/tr.json', type: 'application/json; charset=utf-8' },
-    '/assets/en.json': { file: 'locales/en.json', type: 'application/json; charset=utf-8' },
     // The dictionary of the configured language (what the dashboard loads).
     '/assets/locale.json': { locale: true, type: 'application/json; charset=utf-8' },
     '/assets/icon.svg': { file: 'public/icon.svg', type: 'image/svg+xml' },

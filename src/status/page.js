@@ -11,7 +11,7 @@
 // Uptime is sampled once a minute into 5-minute buckets kept for 7 days in
 // memory (it starts over after a restart).
 
-const { t, getLocale } = require('../i18n');
+const { t, getLocale, intlTag } = require('../i18n');
 
 const BUCKET_MS = 5 * 60 * 1000;
 const BUCKETS = (7 * 24 * 60 * 60 * 1000) / BUCKET_MS; // 2016
@@ -85,7 +85,8 @@ function createStatusPage({ getConfig, stateOf, attackActive = () => false, norm
     function html(snap, s) {
         const title = s.title || t('status.title');
         const head = snap.status === 'ok' ? t('status.allUp') : snap.status === 'down' ? t('status.allDown') : t('status.someDown');
-        const pct = (v) => (v === null || v === undefined ? t('status.noData') : `%${v.toFixed(2)}`);
+        const percent = new Intl.NumberFormat(intlTag(), { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const pct = (v) => (v === null || v === undefined ? t('status.noData') : percent.format(v / 100));
         const rows = snap.routes
             .map((r) => `<li class="row"><span class="name">${esc(r.name)}</span><span class="state ${esc(r.state)}">${esc(t(`status.states.${r.state}`))}</span>${s.showUptime ? `<span class="up">${esc(t('status.uptime24h'))}: ${esc(pct(r.uptime24h))} · ${esc(t('status.uptime7d'))}: ${esc(pct(r.uptime7d))}</span>` : ''}</li>`)
             .join('');

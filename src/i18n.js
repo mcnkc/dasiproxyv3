@@ -60,6 +60,17 @@ function setLocale(locale) {
     return current;
 }
 const getLocale = () => current;
+
+// Sets the locale from the `language` of <dataDir>/config.json, for the
+// tools that print before (or without) loading the settings: the CLI and
+// setup.js. A missing or unreadable file means Turkish.
+function localeFromConfig(dataDir) {
+    try {
+        return setLocale(JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')).language);
+    } catch {
+        return setLocale(DEFAULT_LOCALE);
+    }
+}
 const intlTag = (locale = current) => INTL_TAGS[locale] || INTL_TAGS[DEFAULT_LOCALE];
 
 // The whole dictionary of a locale with Turkish filling its gaps (served to
@@ -78,4 +89,4 @@ function dictionary(locale = current) {
     return l === DEFAULT_LOCALE ? loadLocale(l) : merge(loadLocale(DEFAULT_LOCALE), loadLocale(l));
 }
 
-module.exports = { t, has, loadLocale, setLocale, getLocale, intlTag, dictionary, LOCALES, DEFAULT_LOCALE };
+module.exports = { t, has, loadLocale, setLocale, getLocale, localeFromConfig, intlTag, dictionary, LOCALES, DEFAULT_LOCALE };
