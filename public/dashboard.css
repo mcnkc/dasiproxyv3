@@ -1730,7 +1730,7 @@ textarea {
 }
 .country {
     display: grid;
-    grid-template-columns: 24px minmax(96px, 1.2fr) minmax(80px, 2fr) auto minmax(0, 0.8fr);
+    grid-template-columns: minmax(96px, 1.2fr) minmax(80px, 2fr) auto minmax(0, 0.8fr);
     align-items: center;
     gap: var(--space-3);
     width: 100%;
@@ -1750,21 +1750,22 @@ button.country {
 button.country:hover {
     background: var(--hover);
 }
-.country__flag {
-    font-size: 18px;
-    line-height: 1;
-}
 .country__name {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
     min-width: 0;
+    color: var(--heading);
+}
+/* Ellipsis on the text itself: it has no effect on a flex container. */
+.country__label {
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: var(--heading);
 }
 .country__name .data {
+    flex: none;
     color: var(--muted);
     font-size: 11px;
 }
@@ -1809,24 +1810,23 @@ button.country:hover {
 }
 @container (max-width: 560px) {
     .country {
-        grid-template-columns: 24px minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto;
         row-gap: var(--space-1);
     }
-    .country__flag,
     .country__name {
         grid-row: 1;
     }
     .country__nums {
         grid-row: 1;
-        grid-column: 3;
+        grid-column: 2;
     }
     .country__bar {
         grid-row: 2;
-        grid-column: 2 / -1;
+        grid-column: 1 / -1;
     }
     .country__rate {
         grid-row: 3;
-        grid-column: 2 / -1;
+        grid-column: 1 / -1;
     }
     .country__rate:empty {
         display: none;

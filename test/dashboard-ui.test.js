@@ -228,15 +228,15 @@ test('audit log filters: query string and zone-aware day range', () => {
 });
 
 // Overview: the countries card (traffic by visitor country).
-test('countries card: flags from regional indicators, Turkish names with a fallback, bars from the API', () => {
+test('countries card: no emoji flags, Turkish names with a fallback, bars from the API', () => {
     const vm = require('node:vm');
     const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'tr.json'), 'utf8'));
     const src = js.slice(js.indexOf('    const COUNTRY_CODE = '), js.indexOf('    // Sorted horizontal bars'));
     const tr = (key) => key.split('.').reduce((n, k) => (n ? n[k] : undefined), dict);
-    const run = (intl) => vm.runInNewContext(`${src}; ({ countryFlag, countryName, COUNTRY_CODE })`, { t: tr, Intl: intl, String });
-    const { countryFlag, countryName, COUNTRY_CODE } = run(Intl);
-    assert.equal(countryFlag('TR'), '\u{1F1F9}\u{1F1F7}');
-    assert.equal(countryFlag('DE'), '\u{1F1E9}\u{1F1EA}');
+    const run = (intl) => vm.runInNewContext(`${src}; ({ countryName, COUNTRY_CODE })`, { t: tr, Intl: intl, String });
+    const { countryName, COUNTRY_CODE } = run(Intl);
+    // Regional-indicator flags render as letters on Windows: none are drawn.
+    assert.doesNotMatch(src, /fromCodePoint|country__flag/);
     assert.equal(countryName('DE'), 'Almanya');
     assert.equal(countryName('XX'), dict.ui.countries.unknown);
     assert.equal(countryName('T1'), dict.ui.countries.tor);
@@ -255,6 +255,10 @@ test('countries card: flags from regional indicators, Turkish names with a fallb
     // A click only for those who may write rules; it opens the rule editor prefilled.
     assert.match(overview, /roleAtLeast\('editor'\) && !defaultMember\(\)/);
     assert.match(overview, /sessionStorage\.setItem\('ruleCountry', code\)/);
+    // XX and T1 are not countries in the count; the XX row is no rule button; only-XX explains why.
+    assert.match(overview, /c\.code !== 'XX' && c\.code !== 'T1'/);
+    assert.match(js.slice(js.indexOf('    function countryList('), js.indexOf('    // ------------------------------------------------------ stat cards')), /if \(onPick && c\.code !== 'XX'\)/);
+    assert.ok(dict.ui.countries.needsCloudflare);
     const rules = js.slice(js.indexOf('    function renderRules('), js.indexOf('    // ====================================================== multi-user mode'));
     assert.match(rules, /sessionStorageGet\('ruleCountry'\)/);
     assert.match(rules, /COUNTRY_CODE\.test\(country\)/);

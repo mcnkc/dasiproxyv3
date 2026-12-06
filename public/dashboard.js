@@ -554,14 +554,9 @@
     }
 
     // ------------------------------------------------------- countries
-    // Flag emoji from the code's regional indicator symbols (no image
-    // assets). XX (unknown) and T1 (Tor) get a globe and an onion.
+    // No flags: regional-indicator emoji show as two letters on Windows,
+    // and the code chip next to the name already identifies the country.
     const COUNTRY_CODE = /^(?:[A-Z]{2}|T1)$/;
-    function countryFlag(code) {
-        if (code === 'XX') return String.fromCodePoint(0x1f310);
-        if (code === 'T1') return String.fromCodePoint(0x1f9c5);
-        return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-    }
     let regionNames;
     function countryName(code) {
         if (code === 'XX') return t('ui.countries.unknown');
@@ -575,8 +570,10 @@
             return code;
         }
     }
-    // Sorted horizontal bars: flag, name, requests, share; the blocked part
-    // of each bar in the warning colour. onPick(code) makes the rows buttons.
+    // Sorted horizontal bars: name, requests, share; the blocked part of each
+    // bar in the warning colour. onPick(code) makes the rows buttons, except
+    // XX: it also holds every request that did not come through Cloudflare,
+    // so a "country = XX" rule would not match what the row counts.
     function countryList(r, onPick) {
         const list = h('ol', { class: 'countries', attrs: { 'aria-label': t('ui.countries.title') } });
         const max = Math.max(1, ...r.countries.map((c) => c.requests));
@@ -590,21 +587,23 @@
             fill.style.width = `${(c.requests / max) * 100}%`;
             const label = t('ui.countries.rowLabel', { name, n: num(c.requests), share: pct(share), blocked: pct(blockedShare) });
             const parts = [
-                h('span', { class: 'country__flag', attrs: { 'aria-hidden': 'true' }, text: countryFlag(c.code) }),
-                h('span', { class: 'country__name' }, [h('span', { text: name }), h('span', { class: 'data', text: c.code })]),
+                h('span', { class: 'country__name' }, [h('span', { class: 'country__label', text: name }), h('span', { class: 'data', text: c.code })]),
                 h('span', { class: 'country__bar', attrs: { 'aria-hidden': 'true' } }, [fill]),
                 h('span', { class: 'country__nums data' }, [num(c.requests), h('small', { text: pct(share) })]),
                 h('span', { class: 'country__rate', text: c.blocked ? t('ui.countries.blockedShare', { share: pct(blockedShare) }) : '' }),
             ];
             let row;
-            if (onPick) {
+            if (onPick && c.code !== 'XX') {
                 row = h('button', { class: 'country', attrs: { type: 'button', title: t('ui.countries.ruleHint'), 'aria-label': `${label}. ${t('ui.countries.ruleHint')}` } }, parts);
                 row.addEventListener('click', () => onPick(c.code));
             } else row = h('div', { class: 'country', attrs: { role: 'group', 'aria-label': label } }, parts);
             list.append(h('li', {}, [row]));
         }
         const foot = r.other.countries ? h('p', { class: 'small muted', text: t('ui.countries.other', { n: num(r.other.countries), requests: num(r.other.requests) }) }) : null;
-        return h('div', {}, [list, foot]);
+        // Only XX: no request came through Cloudflare (direct origin, tunnel
+        // without its headers, requireCloudflare off), so there is no country.
+        const only = r.countries.length === 1 && r.countries[0].code === 'XX' ? h('p', { class: 'small muted', text: t('ui.countries.needsCloudflare') }) : null;
+        return h('div', {}, [list, foot, only]);
     }
 
     // ------------------------------------------------------ stat cards
@@ -1424,7 +1423,8 @@
         async function loadCountries() {
             try {
                 const r = await api('GET', `/api/metrics/countries?range=${range}&limit=10`);
-                const n = r.countries.length + r.other.countries;
+                // Real countries only: XX (unknown) and T1 (Tor) are not ones.
+                const n = r.countries.filter((c) => c.code !== 'XX' && c.code !== 'T1').length + r.other.countries;
                 clear(countriesHead).append(sectionHead(t('ui.countries.title'), n ? t('ui.countries.count', { n: num(n) }) : null));
                 clear(countriesBox).append(r.total.requests ? countryList(r, pickCountry) : emptyState(t('ui.overview.noTraffic')));
             } catch (e) {

@@ -573,13 +573,14 @@ function createApp(options = {}) {
         metrics.restore(stored);
         defaultMetrics.restore(stored && stored.default);
     }
-    // Visitor countries: a follower counts them in its own metrics (never
-    // shown) and hands the counts to the leader with each snapshot, per
-    // scope: 'platform', 'default' or 'ws:<workspace id>'.
+    // Visitor countries: a follower hands its counts to the leader with each
+    // snapshot, per scope: 'platform', 'default' or 'ws:<workspace id>'
+    // (its own metrics are never shown, so it does not count there). Unlike
+    // the traffic chart (the leader's own requests, docs/workers.md) the
+    // country card covers every worker.
     const countryDeltas = follower ? new Map() : null;
     function countCountry(m, scope, code, blocked) {
-        m.countryHit(code, blocked);
-        if (!countryDeltas) return;
+        if (!countryDeltas) return m.countryHit(code, blocked);
         let d = countryDeltas.get(scope);
         if (!d) countryDeltas.set(scope, (d = createCountryDelta()));
         d.hit(code, blocked);

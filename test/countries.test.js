@@ -134,6 +134,7 @@ test('proxy: trusted Cloudflare requests count by country, blocked ones too; the
         assert.deepEqual(r.json.total, { requests: 5, blocked: 1 });
         assert.equal((await admin(ctx, 'GET', '/api/metrics/countries?range=24h&limit=1')).json.countries.length, 1);
         assert.equal((await admin(ctx, 'GET', '/api/metrics/countries?range=1y')).status, 400);
+        for (const bad of ['5abc', '-1', '1.5', '']) assert.equal((await admin(ctx, 'GET', `/api/metrics/countries?limit=${bad}`)).status, 400, bad);
         assert.equal((await request(ctx.ports.dashboard, { path: '/api/metrics/countries' })).status, 401);
     } finally {
         await ctx.close();

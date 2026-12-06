@@ -99,12 +99,14 @@ function slotRing(size, slotMs) {
 
 function createCountryStats({ now = () => Date.now() } = {}) {
     const rings = { minutes: slotRing(60, MINUTE), hours: slotRing(168, HOUR), days: slotRing(30, DAY) };
+    // Built once: add() runs on every request, up to three times.
+    const RING_LIST = [rings.minutes, rings.hours, rings.days];
 
     function add(code, requests, blocked) {
         const x = INDEX.get(code);
         if (x === undefined) return;
         const t = now();
-        for (const ring of Object.values(rings)) {
+        for (const ring of RING_LIST) {
             const a = ring.at(t);
             // Saturating: a counter never wraps round to a small number.
             a[2 * x] = Math.min(MAX, a[2 * x] + requests);

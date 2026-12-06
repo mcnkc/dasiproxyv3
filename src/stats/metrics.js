@@ -264,7 +264,9 @@ function createMetrics({ now = () => Date.now(), isKnownHost = () => true } = {}
             return lines.join('\n') + '\n';
         },
 
-        // Hourly history survives restarts (small: at most 720 points).
+        // Hourly history (at most 720 points) and the hourly and daily
+        // country slots survive restarts; with many countries the latter is
+        // the bigger part (some 100 KB+ for busy sites).
         toJSON: () => ({ hours: hours.last(now()).filter((s) => s.v.requests || s.v.blocked), countries: countries.toJSON() }),
         restore(data) {
             if (data && Array.isArray(data.hours)) hours.restore(data.hours);

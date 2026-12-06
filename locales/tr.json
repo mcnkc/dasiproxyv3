@@ -480,7 +480,8 @@
             "blockedShare": "{{share}} engellendi",
             "other": "Diğer {{n}} ülkeden toplam {{requests}} istek",
             "ruleHint": "Bu ülke için kural oluştur",
-            "ruleName": "Ülke: {{name}}"
+            "ruleName": "Ülke: {{name}}",
+            "needsCloudflare": "Ülke bilgisi yalnızca Cloudflare üzerinden gelen isteklerde vardır (CF-IPCountry); şimdiye kadar hiçbiri Cloudflare'den gelmedi."
         },
         "routes": {
             "subtitle": "Domainleri ve subdomainleri yerel sunuculara yönlendirin.",

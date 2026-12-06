@@ -19,7 +19,10 @@ Shared state travels over IPC:
   and its attack-mode sample window; the leader adds the windows to its
   own, so attack detection sees all traffic;
 - the leader sends attack-mode state changes to every follower, so the
-  effects (stricter limits, challenges) apply everywhere.
+  effects (stricter limits, challenges) apply everywhere;
+- followers send their visitor-country counts with the snapshot, so the
+  Ülkeler card on the overview covers every worker (the traffic chart and
+  the other history are the leader's own requests).
 
 Per-worker on purpose (documented limits):
 

@@ -194,7 +194,10 @@ function createHandlers(b, shared) {
         // Requests per visitor country over the same ranges, scoped like the
         // other metrics: { range, total, countries: [{ code, requests, blocked }], other }.
         'GET /api/metrics/countries': ({ url, role }) => {
-            const limit = Math.min(300, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 10));
+            const raw = url.searchParams.get('limit');
+            if (raw !== null && !/^\d{1,3}$/.test(raw)) throw new HttpError(400, 'range.invalid', t('errors.badRequest'));
+            // At most the number of codes there are (countries.js clamps too).
+            const limit = Math.min(300, Math.max(1, raw === null ? 10 : Number(raw)));
             const c = metricsFor(role, url).countries(url.searchParams.get('range') || '1h', limit);
             if (!c) throw new HttpError(400, 'range.invalid', t('errors.badRequest'));
             return c;
