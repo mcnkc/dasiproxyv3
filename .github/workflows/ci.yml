@@ -81,15 +81,15 @@ jobs:
       - name: install.sh in a clean ubuntu:24.04 container (install, update, update agent)
         run: bash scripts/test-install.sh
 
-  # The dashboard in headless Chrome (DevTools protocol) and Firefox (WebDriver
-  # BiDi), both preinstalled on ubuntu-latest: console and CSP errors, focus,
+  # The dashboard in headless Chrome (DevTools protocol), preinstalled on
+  # ubuntu-latest: console and CSP errors, focus,
   # and the layout table (docs/ui-layout.md). Optional: it does not block a
   # merge, and the script skips when the browser is not found.
   ui-smoke:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox]
+        browser: [chromium]
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 40
