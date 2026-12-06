@@ -107,7 +107,6 @@ test('windows agent: request read once and removed, installer copied, tag checke
     assert.match(ps, /\$code -eq 3\) \{[^}]*'rolledBack'/);
     assert.match(installPs, /exit 3/);
     assert.ok(ps.indexOf('-cnotmatch $TagPattern') < ps.indexOf('$env:DASIIPROXY_REF = $tag'));
-    assert.match(ps, /Global\\dasiiproxy-update/);
     assert.match(ps, /Copy-Item -LiteralPath \$src -Destination \$copy/);
     assert.match(ps, /https:\/\/codeload\.github\.com\/\$Repo\/zip\/refs\/tags\/\$tag/);
     assert.match(ps, /'\/yes'/);
@@ -170,6 +169,60 @@ test('windows agent: admin-only helpers accept a protected dir and refuse a user
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], { input: script, encoding: 'utf8', env });
     assert.match(r.stdout, /a=True/, r.stderr);
     assert.match(r.stdout, /b=False/, r.stderr);
+});
+
+test('windows agent: one run at a time through a lock file in the admin-only work root', () => {
+    // A named Global\ mutex can be created and held by any local user,
+    // which blocked every update; the lock file sits where only
+    // administrators can write.
+    assert.doesNotMatch(ps, /Threading\.Mutex|WaitOne|'Global\\/);
+    assert.match(ps, /\[IO\.File\]::Open\(\$Path, \[IO\.FileMode\]::OpenOrCreate, \[IO\.FileAccess\]::ReadWrite, \[IO\.FileShare\]::None\)/);
+    assert.doesNotMatch(ps, /Inheritable/, 'the installer and the service must not inherit the lock handle');
+    assert.match(ps, /\$lock = Enter-AgentLock \(Join-Path \$WorkRoot 'agent\.lock'\)\r?\n\s*if \(-not \$lock\) \{ exit 0 \}/);
+    // The work root is checked before the lock is taken in it, and nothing
+    // is written (status, request) before the lock is held.
+    const lockAt = ps.indexOf('$lock = Enter-AgentLock');
+    assert.ok(ps.indexOf('Test-AdminOnlyDir $WorkRoot') < lockAt);
+    const firstWrite = Math.min(...['Write-Status \'', 'Remove-Request\r', 'Remove-Request\n'].map((s) => ps.indexOf(s, ps.indexOf('\ntry {'))).filter((i) => i >= 0));
+    assert.ok(lockAt < firstWrite);
+    // Released on every way out; the file itself stays.
+    assert.match(ps, /\} finally \{[^}]*if \(\$lock\) \{ \$lock\.Dispose\(\) \}/);
+    assert.doesNotMatch(ps, /Remove-Item[^\n]*agent\.lock/);
+});
+
+test('windows agent: the lock is exclusive, released on dispose, not blocked by a stale file', { skip: process.platform !== 'win32' && 'needs Windows' }, () => {
+    const start = ps.indexOf('function Enter-AgentLock');
+    const fn = ps.slice(start, ps.indexOf('\n}', start) + 2);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agentlock-'));
+    const file = path.join(dir, 'agent.lock');
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (k.toLowerCase() === 'psmodulepath') delete env[k];
+    let n = 0;
+    const run = (body) => {
+        const script = path.join(dir, `run${n++}.ps1`);
+        fs.writeFileSync(script, `${fn}\n${body}\n`);
+        return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', env });
+    };
+    try {
+        // Two holders cannot both have it; after a release the next one can.
+        let r = run(`$a = Enter-AgentLock '${file}'\n"a=$($null -ne $a)"\n$b = Enter-AgentLock '${file}'\n"b=$($null -ne $b)"\n$a.Dispose()\n$c = Enter-AgentLock '${file}'\n"c=$($null -ne $c)"\n$c.Dispose()`);
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /a=True\r?\nb=False\r?\nc=True/, r.stderr);
+        // A run that ends without releasing (crash) leaves the file behind;
+        // the next run still gets the lock.
+        r = run(`$a = Enter-AgentLock '${file}'\n"a=$($null -ne $a)"\nexit 0`);
+        assert.match(r.stdout, /a=True/, r.stderr);
+        assert.ok(fs.existsSync(file));
+        r = run(`$a = Enter-AgentLock '${file}'\n"a=$($null -ne $a)"`);
+        assert.match(r.stdout, /a=True/, r.stderr);
+        // Held by another process: the second one backs off.
+        const child = path.join(dir, 'child.ps1');
+        fs.writeFileSync(child, `${fn}\nif (Enter-AgentLock $args[0]) { exit 1 } else { exit 7 }\n`);
+        r = run(`$a = Enter-AgentLock '${file}'\n& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '${child}' '${file}'\n"child=$LASTEXITCODE"\n$a.Dispose()`);
+        assert.match(r.stdout, /child=7/, r.stderr);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('exe build never packs its own output dir', () => {

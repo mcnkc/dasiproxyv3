@@ -96,7 +96,10 @@ The page shows the agent's last 60 log lines. More:
   backups in `/var/backups/dasiiproxy`.
 - Windows: Task Scheduler, `dasiiproxy-update` (last run result);
   `C:\ProgramData\dasiiproxy-backups\update\` keeps the last two runs
-  (with a copy of the previous code for the exe install).
+  (with a copy of the previous code for the exe install) and `agent.lock`,
+  which an agent run holds open so only one runs at a time (the file is
+  left in place; only the open handle counts, so deleting it is not needed
+  after a crash).
 
 A request no agent picks up within 10 minutes, or a run that does not
 finish within 45 minutes, shows as "Yanıt yok" and no longer blocks a new

@@ -43,10 +43,6 @@ function Remove-Request { Remove-Item -LiteralPath $RequestFile -Force -ErrorAct
 
 if (-not (Test-Path -LiteralPath $RequestFile)) { exit 0 }
 
-# One run at a time (the task also ignores overlapping starts).
-$mutex = New-Object System.Threading.Mutex($false, 'Global\dasiiproxy-update')
-if (-not $mutex.WaitOne(0)) { exit 0 }
-
 $script:Id = ''
 $script:Tag = 'v0.0.0'
 $script:From = ''
@@ -129,10 +125,29 @@ function New-AdminOnlyDir([string]$Dir) {
     else { $null = [IO.Directory]::CreateDirectory($Dir, $acl) }
 }
 
+# One run at a time (the task also ignores overlapping starts): a lock file
+# in the admin-only work root, held open with no sharing for the whole run.
+# Not a named Global\ mutex: any local user can create that one first and
+# hold it, which blocks every update. The file outlives a crashed run, so
+# only the open handle counts, never whether the file exists; Windows closes
+# the handle when the process ends. .NET opens it non-inheritable, so the
+# installer and the service it starts do not keep holding it.
+function Enter-AgentLock([string]$Path) {
+    try {
+        return [IO.File]::Open($Path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    } catch [IO.IOException] {
+        # ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION: another run has it.
+        if (($_.Exception.HResult -band 0xFFFF) -in 32, 33) { return $null }
+        throw
+    }
+}
+
+$lock = $null
 try {
     # The request is read once and removed as soon as status.json says what
     # happens to it (a broken request is not retried every minute, and the
-    # dashboard never sees neither a request nor a running job).
+    # dashboard never sees neither a request nor a running job). Nothing is
+    # written before the lock is held.
     $item = Get-Item -LiteralPath $RequestFile -Force
     $raw = $null
     if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le 4096) {
@@ -144,6 +159,18 @@ try {
     $tag = if ($req -and ($req.PSObject.Properties.Name -contains 'tag')) { [string]$req.tag } else { '' }
     $id = if ($req -and ($req.PSObject.Properties.Name -contains 'id')) { [string]$req.id } else { '' }
     if ($id -match '^[a-f0-9]{1,32}$') { $script:Id = $id }
+
+    $backupRoot = Split-Path -Parent $WorkRoot
+    # A fresh install may not have made it yet; created admin-only here, and
+    # an existing one (perhaps planted by a user) must already be admin-only.
+    # Checked before the lock: the lock file lives in it.
+    if (-not (Test-Path -LiteralPath $backupRoot)) { New-AdminOnlyDir $backupRoot }
+    if (-not (Test-AdminOnlyDir $backupRoot)) { throw "$backupRoot yalnızca yöneticilerin yazabildiği bir klasör değil; kurulum programını yeniden çalıştırın." }
+    if (-not (Test-Path -LiteralPath $WorkRoot)) { New-AdminOnlyDir $WorkRoot }
+    if (-not (Test-AdminOnlyDir $WorkRoot)) { throw "$WorkRoot yalnızca yöneticilerin yazabildiği bir klasör değil." }
+    $lock = Enter-AgentLock (Join-Path $WorkRoot 'agent.lock')
+    if (-not $lock) { exit 0 }
+
     if ($tag -cnotmatch $TagPattern) {
         Write-Status 'failed' 'Geçersiz sürüm etiketi; istek yok sayıldı.'
         Remove-Request
@@ -162,13 +189,6 @@ try {
     Write-Status 'running' "Kuruluyor: $tag"
     Remove-Request
 
-    $backupRoot = Split-Path -Parent $WorkRoot
-    # A fresh install may not have made it yet; created admin-only here, and
-    # an existing one (perhaps planted by a user) must already be admin-only.
-    if (-not (Test-Path -LiteralPath $backupRoot)) { New-AdminOnlyDir $backupRoot }
-    if (-not (Test-AdminOnlyDir $backupRoot)) { throw "$backupRoot yalnızca yöneticilerin yazabildiği bir klasör değil; kurulum programını yeniden çalıştırın." }
-    if (-not (Test-Path -LiteralPath $WorkRoot)) { New-AdminOnlyDir $WorkRoot }
-    if (-not (Test-AdminOnlyDir $WorkRoot)) { throw "$WorkRoot yalnızca yöneticilerin yazabildiği bir klasör değil." }
     $work = Join-Path $WorkRoot ((Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     New-AdminOnlyDir $work
 
@@ -234,5 +254,6 @@ try {
     Remove-Request
     exit 1
 } finally {
-    $mutex.ReleaseMutex()
+    # The file stays: deleting it would race the next run's open.
+    if ($lock) { $lock.Dispose() }
 }
