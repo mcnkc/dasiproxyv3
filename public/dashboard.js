@@ -1688,6 +1688,77 @@
         return { destroy: () => clearTimeout(timer) };
     }
 
+    // ------------------------------------------------------ server pager
+    // Prev / next, "Sayfa x / y" and rows per page for a list the server
+    // pages (?page=&pageSize=), like the audit log pager. The rows-per-page
+    // choice is kept in this browser under `storageKey`.
+    const BANS_PAGE_SIZES = [5, 10, 15, 25, 50];
+    const LOGS_PAGE_SIZES = [25, 50, 100, 200];
+    function storedPageSize(storageKey, sizes, fallback) {
+        try {
+            const n = Number(localStorage.getItem(storageKey));
+            return sizes.includes(n) ? n : fallback;
+        } catch {
+            return fallback;
+        }
+    }
+    function serverPager({ storageKey, sizes, fallback, onChange }) {
+        const el = h('div', { class: 'pager' });
+        const st = { page: 1, size: storedPageSize(storageKey, sizes, fallback) };
+        const sizeSelect = select(
+            sizes.map((n) => [n, t('ui.common.rows', { n })]),
+            st.size
+        );
+        sizeSelect.addEventListener('change', () => {
+            st.size = Number(sizeSelect.value);
+            try {
+                localStorage.setItem(storageKey, String(st.size));
+            } catch {
+                // storage blocked: the choice lasts for this page only
+            }
+            st.page = 1;
+            onChange();
+        });
+        // The query string of the current page.
+        const query = () => `page=${st.page}&pageSize=${st.size}`;
+        // Draws the controls for a { total, page, totalPages } answer. An
+        // unchanged answer (live refresh) keeps the controls, and their focus.
+        let drawn = '';
+        function draw(res) {
+            const key = res && res.total ? `${res.page}/${res.totalPages}/${res.total}` : '';
+            if (key) st.page = res.page;
+            if (key === drawn) return;
+            drawn = key;
+            clear(el);
+            if (!key) return;
+            const prev = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.prev'), attrs: { type: 'button', disabled: res.page <= 1 } });
+            const next = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.next'), attrs: { type: 'button', disabled: res.page >= res.totalPages } });
+            prev.addEventListener('click', () => {
+                st.page = Math.max(1, st.page - 1);
+                onChange();
+            });
+            next.addEventListener('click', () => {
+                st.page++;
+                onChange();
+            });
+            el.append(
+                prev,
+                h('span', { text: t('ui.common.pageOf', { page: res.page, total: res.totalPages, count: num(res.total) }) }),
+                next,
+                h('label', { class: 'pager__size' }, [h('span', { text: t('ui.common.perPage') }), sizeSelect])
+            );
+        }
+        return {
+            el,
+            state: st,
+            query,
+            draw,
+            reset() {
+                st.page = 1;
+            },
+        };
+    }
+
     // -------------------------------------------------------------- bans
     function renderBans(root) {
         root.append(pageHead(t('ui.titles.bans'), t('ui.bans.subtitle')));
@@ -1697,27 +1768,46 @@
         const form = h('form', { attrs: { novalidate: true } }, [
             h('div', { class: 'form-grid' }, [field('ui.bans.target', target), field('ui.bans.reason', reason), field('ui.bans.duration', dur), h('div', {}, [h('button', { class: 'btn btn--primary', text: t('ui.bans.add'), attrs: { type: 'submit' } })])]),
         ]);
+        const filter = h('input', { attrs: { type: 'search', placeholder: t('ui.bans.search'), 'aria-label': t('ui.bans.search'), maxlength: 200, spellcheck: 'false', autocomplete: 'off' } });
         const box = h('div', {}, [skeleton(5)]);
-        root.append(panel('ui.bans.addTitle', 'ui.bans.addDesc', [form]), sectionHead(t('ui.bans.listTitle')), box);
+        // Paged on the server, newest first; the search runs there too.
+        const pager = serverPager({ storageKey: 'bansPageSize', sizes: BANS_PAGE_SIZES, fallback: 25, onChange: () => load() });
+        root.append(panel('ui.bans.addTitle', 'ui.bans.addDesc', [form]), sectionHead(t('ui.bans.listTitle'), null, h('label', { class: 'search' }, [icon('search'), filter])), box, pager.el);
         onSubmit(form, async () => {
-            const r = await api('POST', '/api/bans/add', { target: target.value.trim(), reason: reason.value.trim() || undefined, durationMinutes: Number(dur.value) });
+            await api('POST', '/api/bans/add', { target: target.value.trim(), reason: reason.value.trim() || undefined, durationMinutes: Number(dur.value) });
             toast(t('ui.bans.banned', { ip: target.value.trim() }));
             target.value = '';
             reason.value = '';
-            draw(r.bans);
+            pager.reset();
+            await load();
         });
-        function draw(list) {
+        // Only the answer to the latest request is drawn.
+        let seq = 0;
+        async function load() {
+            const mine = ++seq;
+            try {
+                const res = await api('GET', `/api/bans?${pager.query()}&search=${encodeURIComponent(filter.value.trim())}`);
+                if (mine === seq) draw(res);
+            } catch (e) {
+                if (mine === seq) {
+                    clear(box).append(errorState(e));
+                    pager.draw(null);
+                }
+            }
+        }
+        function draw(res) {
             clear(box);
-            if (!list.length) return box.append(emptyState(t('ui.bans.empty')));
+            pager.draw(res);
+            if (!res.items.length) return box.append(emptyState(filter.value.trim() ? t('ui.bans.noMatch') : t('ui.bans.empty')));
             const tbody = h('tbody');
-            for (const b of [...list].sort((a, z) => z.createdAt - a.createdAt)) {
+            for (const b of res.items) {
                 const rm = h('button', { class: 'icon-btn icon-btn--danger', attrs: { type: 'button', 'aria-label': t('ui.bans.removeLabel', { ip: b.target }) } }, [icon('trash')]);
                 rm.addEventListener('click', async () => {
                     if (!(await confirmDialog({ title: t('ui.bans.removeTitle', { ip: b.target }), body: t('ui.bans.removeBody'), confirm: t('ui.common.remove') }))) return;
                     try {
-                        const r = await api('POST', '/api/bans/remove', { target: b.target });
+                        await api('POST', '/api/bans/remove', { target: b.target });
                         toast(t('ui.bans.unbanned', { ip: b.target }));
-                        draw(r.bans);
+                        await load();
                     } catch (e) {
                         fail(e);
                     }
@@ -1739,8 +1829,16 @@
                 ])
             );
         }
-        api('GET', '/api/bans').then(draw, (e) => clear(box).append(errorState(e)));
-        return {};
+        let filterTimer = null;
+        filter.addEventListener('input', () => {
+            clearTimeout(filterTimer);
+            filterTimer = setTimeout(() => {
+                pager.reset();
+                load();
+            }, 250);
+        });
+        load();
+        return { destroy: () => clearTimeout(filterTimer) };
     }
 
     // -------------------------------------------------------------- logs
@@ -1762,16 +1860,19 @@
         const pauseBtn = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.logs.pause'), attrs: { type: 'button', 'aria-pressed': 'false' } });
         const exportJson = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.logs.exportJson'), attrs: { type: 'button' } });
         const exportCsv = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.logs.exportCsv'), attrs: { type: 'button' } });
+        // Every tab is paged on the server, newest first; the filter runs there too.
+        const pager = serverPager({ storageKey: 'logsPageSize', sizes: LOGS_PAGE_SIZES, fallback: 50, onChange: () => load() });
         const tabs = segmented('logtab', [['events', t('ui.logs.tabEvents')], ['access', t('ui.logs.tabAccess')], ['system', t('ui.logs.tabSystem')]], tab, (v) => {
             tab = v;
+            pager.reset();
             load();
         }, 'ui.logs.tabsLabel');
         const box = h('div', {}, [skeleton(6)]);
         root.append(
             h('div', { class: 'section-head' }, [tabs, h('span', { class: 'spacer' }), h('label', { class: 'search' }, [icon('search'), filter]), pauseBtn, exportJson, exportCsv]),
-            box
+            box,
+            pager.el
         );
-        let lastEvents = [];
         pauseBtn.addEventListener('click', () => {
             paused = !paused;
             pauseBtn.textContent = paused ? t('ui.logs.resume') : t('ui.logs.pause');
@@ -1785,25 +1886,43 @@
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
-        exportJson.addEventListener('click', () => download('dasiiproxy-olaylar.json', 'application/json', JSON.stringify(lastEvents, null, 2)));
-        exportCsv.addEventListener('click', () => {
-            const cols = ['id', 'time', 'ip', 'host', 'method', 'path', 'status', 'reason', 'rule', 'userAgent'];
-            const esc = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
-            const rows = [cols.join(','), ...lastEvents.map((e) => cols.map((c) => esc(c === 'time' ? new Date(e.time).toISOString() : e[c])).join(','))];
-            download('dasiiproxy-olaylar.csv', 'text/csv', rows.join('\n'));
+        // Exports take the latest 200 matching events, not only the page shown.
+        const exportEvents = () => api('GET', `/api/decisions?blocked=1&limit=200&search=${encodeURIComponent(filter.value.trim())}`);
+        exportJson.addEventListener('click', async () => {
+            try {
+                download('dasiiproxy-olaylar.json', 'application/json', JSON.stringify(await exportEvents(), null, 2));
+            } catch (e) {
+                fail(e);
+            }
         });
+        exportCsv.addEventListener('click', async () => {
+            try {
+                const events = await exportEvents();
+                const cols = ['id', 'time', 'ip', 'host', 'method', 'path', 'status', 'reason', 'rule', 'userAgent'];
+                const esc = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
+                const rows = [cols.join(','), ...events.map((e) => cols.map((c) => esc(c === 'time' ? new Date(e.time).toISOString() : e[c])).join(','))];
+                download('dasiiproxy-olaylar.csv', 'text/csv', rows.join('\n'));
+            } catch (e) {
+                fail(e);
+            }
+        });
+        // Only the answer to the latest request is drawn.
+        let seq = 0;
         async function load() {
+            const mine = ++seq;
             const showExport = tab === 'events';
             exportJson.hidden = !showExport;
             exportCsv.hidden = !showExport;
+            const q = `${pager.query()}&search=${encodeURIComponent(filter.value.trim())}`;
             try {
                 if (tab === 'events') {
-                    const list = await api('GET', `/api/decisions?blocked=1&limit=200&search=${encodeURIComponent(filter.value.trim())}`);
-                    lastEvents = list;
+                    const res = await api('GET', `/api/decisions?blocked=1&${q}`);
+                    if (mine !== seq) return;
                     clear(box);
-                    if (!list.length) return box.append(emptyState(t('ui.logs.noEvents')));
+                    pager.draw(res);
+                    if (!res.items.length) return box.append(emptyState(t('ui.logs.noEvents')));
                     const tbody = h('tbody');
-                    for (const e of list) {
+                    for (const e of res.items) {
                         const open = h('button', { class: 'link data', text: e.id.slice(0, 8), attrs: { type: 'button', 'aria-label': t('ui.logs.openTrace', { id: e.id }) } });
                         open.addEventListener('click', () => openDecision(e.id));
                         tbody.append(
@@ -1818,23 +1937,30 @@
                     }
                     box.append(h('div', { class: 'table-wrap' }, [h('table', { class: 'table' }, [h('thead', {}, [h('tr', {}, ['id', 'time', 'ip', 'target', 'reason'].map((k) => h('th', { text: t(`ui.logs.col.${k}`), attrs: { scope: 'col' } })))]), tbody])]));
                 } else {
-                    const lines = tab === 'access' ? await api('GET', '/api/access-logs') : (await api('GET', '/api/logs')).map((l) => `[${l.time}] ${tCode('levels', l.type)} ${l.message}`);
-                    const q = filter.value.trim().toLowerCase();
-                    const shown = q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines;
-                    clear(box).append(shown.length ? h('pre', { class: 'log', text: shown.slice(-300).join('\n') }) : emptyState(t('ui.logs.noLines')));
+                    const res = await api('GET', `${tab === 'access' ? '/api/access-logs' : '/api/logs'}?${q}`);
+                    if (mine !== seq) return;
+                    const lines = tab === 'access' ? res.items : res.items.map((l) => `[${l.time}] ${tCode('levels', l.type)} ${l.message}`);
+                    clear(box).append(lines.length ? h('pre', { class: 'log', text: lines.join('\n') }) : emptyState(t('ui.logs.noLines')));
+                    pager.draw(res);
                 }
             } catch (e) {
+                if (mine !== seq) return;
                 clear(box).append(errorState(e));
+                pager.draw(null);
             }
         }
         let filterTimer = null;
         filter.addEventListener('input', () => {
             clearTimeout(filterTimer);
-            filterTimer = setTimeout(load, 250);
+            filterTimer = setTimeout(() => {
+                pager.reset();
+                load();
+            }, 250);
         });
         load();
+        // Live refresh on the first page only: older pages would shift under the reader.
         timer = setInterval(() => {
-            if (!paused && !document.hidden) load();
+            if (!paused && !document.hidden && pager.state.page === 1) load();
         }, 5000);
         return {
             destroy() {

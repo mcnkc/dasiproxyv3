@@ -22,6 +22,7 @@ const { scopesForDoc, ADMIN_SETTINGS } = require('./tokens');
 const { redactUrl } = require('../integrations/webhooks');
 const ascode = require('../config/ascode');
 const { HttpError, readBody } = require('./http');
+const { pageParams, searchParam, matches, pageOf } = require('./paging');
 const { UpdateError } = require('../update/manager');
 
 // Route options that decide where traffic goes: the platform owner's.
@@ -35,6 +36,9 @@ const MEMBER_OPTION_KEYS = ['methods', 'minUserAgentLength', 'errorPages', 'fram
 // the workspace-sized part of the platform's configuration.
 const DEFAULT_MEMBER_CONFIG_KEYS = ['ipWhitelist', 'rateLimit', 'rateLimitBanMultiplier', 'enableAccessLogs', 'enableCloudflare', 'statusPage', 'timezone', 'maintenanceMode'];
 const MEMBER_ROLES = new Set(['viewer', 'editor', 'owner']);
+
+// How much of today's access log a paged read looks at (the newest part).
+const ACCESS_LOG_PAGED_BYTES = 1024 * 1024;
 
 // How long one Cloudflare DNS status lookup is shared (GET /api/v1/cloudflare/dns).
 const DNS_STATUS_TTL_MS = 30000;
@@ -140,12 +144,19 @@ function createHandlers(b, shared) {
         },
         'GET /api/metrics': ({ role, url }) => metricsFor(role, url).snapshot(),
         // "Why was this blocked?": recent decisions and one trace by request ID.
-        'GET /api/decisions': ({ url }) =>
-            b.decisions.recent({
-                limit: Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 50)),
-                blockedOnly: url.searchParams.get('blocked') === '1',
-                search: (url.searchParams.get('search') || '').slice(0, 200),
-            }),
+        'GET /api/decisions': ({ url }) => {
+            const blockedOnly = url.searchParams.get('blocked') === '1';
+            const search = (url.searchParams.get('search') || '').slice(0, 200);
+            const paged = pageParams(url, 50);
+            if (!paged) return b.decisions.recent({ limit: Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 50)), blockedOnly, search });
+            const { pageSize } = paged;
+            let { items, total } = b.decisions.query({ offset: (paged.page - 1) * pageSize, limit: pageSize, blockedOnly, search, withTotal: true });
+            const totalPages = Math.max(1, Math.ceil(total / pageSize));
+            const page = Math.min(paged.page, totalPages);
+            // Past the end: the last page instead of nothing.
+            if (page !== paged.page) items = b.decisions.query({ offset: (page - 1) * pageSize, limit: pageSize, blockedOnly, search }).items;
+            return { items, total, page, pageSize, totalPages };
+        },
         'GET /api/decision': ({ url }) => {
             const entry = b.decisions.get(String(url.searchParams.get('id') || '').trim().toLowerCase());
             if (!entry) throw new HttpError(404, 'decision.notFound', t('errors.decisionNotFound'));
@@ -206,7 +217,17 @@ function createHandlers(b, shared) {
 
         'GET /api/blacklist': () => b.lists.blacklistArray(),
         // Bans with reason, source and expiry (IPs and CIDR ranges).
-        'GET /api/bans': () => b.lists.blacklistEntries(),
+        // ?search filters by target, reason and source; ?page / ?pageSize
+        // page the list, newest first (no paging parameter: every ban).
+        'GET /api/bans': ({ url }) => {
+            const paged = pageParams(url, 25);
+            const q = searchParam(url);
+            if (!paged && !q) return b.lists.blacklistEntries();
+            const list = b.lists.blacklistEntries().filter((e) => matches(q, [e.target, e.reason, e.source]));
+            if (!paged) return list;
+            list.sort((a, z) => (z.createdAt || 0) - (a.createdAt || 0) || String(a.target).localeCompare(String(z.target)));
+            return pageOf(list, paged);
+        },
         'POST /api/bans/add': async ({ req }) => {
             const body = await readBody(req);
             const target = normalizeTarget(body.target);
@@ -679,8 +700,21 @@ function createHandlers(b, shared) {
             return { success: true, key };
         },
 
-        'GET /api/logs': () => log.recent(),
-        'GET /api/access-logs': async () => (await tail(todayLogFile(), 64 * 1024)).slice(-80),
+        // Paged (?page / ?pageSize, ?search): newest first.
+        'GET /api/logs': ({ url }) => {
+            const paged = pageParams(url, 50);
+            if (!paged) return log.recent();
+            const q = searchParam(url);
+            return pageOf(log.recent().reverse().filter((l) => matches(q, [l.message, l.type, l.time])), paged);
+        },
+        // Paged (?page / ?pageSize, ?search): the newest 1 MiB of today's
+        // file, newest line first. Without paging: the last 80 lines, oldest first.
+        'GET /api/access-logs': async ({ url }) => {
+            const paged = pageParams(url, 50);
+            if (!paged) return (await tail(todayLogFile(), 64 * 1024)).slice(-80);
+            const q = searchParam(url);
+            return pageOf((await tail(todayLogFile(), ACCESS_LOG_PAGED_BYTES)).reverse().filter((l) => matches(q, [l])), paged);
+        },
         'GET /api/sessions': () => b.dpSessions.toObject(),
         'GET /api/sessions/logs': async ({ url }) => {
             const sid = url.searchParams.get('sid') || '';

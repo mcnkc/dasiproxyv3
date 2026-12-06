@@ -344,6 +344,11 @@ test('mixed ids: the URL of A with object ids of B finds nothing and changes not
         ['GET', `/sessions/list?search=${B.sessionId}`],
         ['GET', `/sessions/list?search=BetaNeedle`],
         ['GET', `/decisions?search=beta-needle&limit=200`],
+        // Paged reads (Yasaklar, Kayıtlar): the same data, one page at a time.
+        ['GET', `/decisions?search=beta-needle&page=1&pageSize=200`],
+        ['GET', '/bans?search=203.0.113.222&page=1&pageSize=200'],
+        ['GET', '/bans?search=beta-needle&page=1'],
+        ['GET', '/access-logs?search=beta-needle&page=1&pageSize=200'],
         ['GET', `/score?ip=${B.clientIp}`],
         ['GET', '/rules/version?version=1'],
     ];
@@ -357,6 +362,7 @@ test('mixed ids: the URL of A with object ids of B finds nothing and changes not
         if (p.startsWith('/decision?') || p.startsWith('/score?')) assert.equal(res.status, 404, p);
         if (p.startsWith('/sessions/logs')) assert.deepEqual(res.json, []);
         if (p.startsWith('/sessions/list')) assert.equal(res.json.total, 0);
+        if (p.includes('page=1')) assert.deepEqual([res.status, res.json.total], [200, 0], p);
         if (p === '/decisions/test' || p === '/rules/test') assert.deepEqual([res.json.action, res.json.reason], ['reject', 'host.unknown']);
     }
     // B is untouched: rule on, ban there, token valid, route as it was, cache entry kept.
@@ -503,7 +509,7 @@ test('other surfaces: metrics, proxy answers, status and error pages, platform o
     assert.equal((await request(ctx.ports.proxy, { path: '/status.json', headers: cfHeaders('status.alfa.test') })).json.routes.length, 1);
     // The default workspace (platform owner, legacy paths) does not show workspace data either:
     // the owner goes into a workspace to see it, and that is recorded.
-    for (const p of ['/api/summary', '/api/bans', '/api/decisions?limit=200', '/api/sessions', '/api/access-logs', '/api/v1/rules', '/api/vhosts', '/api/v1/tokens', '/api/metrics', '/api/v1/cache', '/api/v1/notify', '/api/config', '/api/v1/config/export', '/api/v1/routes', '/api/v1/score/top']) {
+    for (const p of ['/api/summary', '/api/bans', '/api/bans?page=1&pageSize=200', '/api/decisions?limit=200', '/api/decisions?page=1&pageSize=200', '/api/sessions', '/api/access-logs', '/api/access-logs?page=1&pageSize=200', '/api/v1/rules', '/api/vhosts', '/api/v1/tokens', '/api/metrics', '/api/v1/cache', '/api/v1/notify', '/api/config', '/api/v1/config/export', '/api/v1/routes', '/api/v1/score/top']) {
         const res = await admin(ctx, 'GET', p);
         assert.equal(res.status, 200, p);
         const hit = /beta-needle|BetaNeedle|203\.0\.113\.222|Beta Space|alfa-needle|alfa\.test/.exec(res.text) || (res.text.includes(B.id) ? { index: res.text.indexOf(B.id) } : null);
@@ -654,7 +660,7 @@ test('extra users of the default workspace: its data under their role, nothing o
     // A status page of another workspace is never logged in the default workspace.
     await request(ctx.ports.proxy, { headers: cfHeaders('status.alfa.test') });
     await request(ctx.ports.proxy, { path: '/status.json', headers: cfHeaders('status.beta-needle.test') });
-    for (const p of ['/api/access-logs', '/api/decisions?limit=200', '/api/sessions/list', '/api/metrics']) {
+    for (const p of ['/api/access-logs', '/api/access-logs?page=1&pageSize=200', '/api/decisions?limit=200', '/api/decisions?page=1&pageSize=200', '/api/sessions/list', '/api/metrics']) {
         for (const headers of [D.viewer, ctx.authHeaders]) {
             const res = await call(headers, 'GET', p);
             assert.equal(res.status, 200, p);

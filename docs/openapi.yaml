@@ -203,7 +203,14 @@ paths:
       summary: Remove a whitelist entry
       requestBody: { content: { application/json: { schema: { type: object, properties: { ip: { type: string } } } } } }
       responses: { '200': { description: ok } }
-  /api/bans: { get: { summary: Active bans, responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Ban' } } } } } } } }
+  /api/bans:
+    get:
+      summary: Active bans; paged (newest first) with page or pageSize
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: 'With page or pageSize the answer is one page: { items, total, page, pageSize, totalPages }; a page past the end gives the last one' }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 }, description: Case-insensitive match on target, reason and source }
+      responses: { '200': { description: 'Without page and pageSize: every ban (array). Paged: { items: [Ban], total, page, pageSize, totalPages }', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Ban' } } } } }, '400': { description: page.invalid } }
   /api/bans/add:
     post:
       summary: Ban an IP or CIDR
@@ -221,8 +228,10 @@ paths:
       parameters:
         - { name: blocked, in: query, schema: { type: string, enum: ['1'] } }
         - { name: search, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer, maximum: 200 } }
-      responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Decision' } } } } } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 200 }, description: Unpaged answers only }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: 'With page or pageSize the answer is one page: { items, total, page, pageSize, totalPages }; a page past the end gives the last one' }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses: { '200': { description: 'Without page and pageSize: an array of Decision. Paged: { items: [Decision], total, page, pageSize, totalPages }', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Decision' } } } } }, '400': { description: page.invalid } }
   /api/decision:
     get:
       summary: One decision with its trace, by request ID ("why was this blocked?")
@@ -242,8 +251,22 @@ paths:
   /api/sessions/unban: { post: { summary: Lift the ban of a session IP, responses: { '200': { description: ok } } } }
   /api/sessions/logs: { get: { summary: Access-log lines of one session (today), responses: { '200': { description: ok } } } }
   /api/dpsession/key: { post: { summary: Rotate the dpsession API key; the key is returned once, responses: { '200': { description: '{ success, key }' } } } }
-  /api/logs: { get: { summary: Recent system log lines (ring buffer, secrets redacted), responses: { '200': { description: ok } } } }
-  /api/access-logs: { get: { summary: Last lines of today's access log, responses: { '200': { description: ok } } } }
+  /api/logs:
+    get:
+      summary: Recent system log lines (ring buffer, secrets redacted); paged (newest first) with page or pageSize
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: 'With page or pageSize the answer is one page: { items, total, page, pageSize, totalPages }; a page past the end gives the last one' }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+      responses: { '200': { description: 'Without page and pageSize: [{ time, type, message }], oldest first. Paged: { items, total, page, pageSize, totalPages }' }, '400': { description: page.invalid } }
+  /api/access-logs:
+    get:
+      summary: Lines of today's access log; paged (newest first, the newest 1 MiB of the file) with page or pageSize
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 }, description: 'With page or pageSize the answer is one page: { items, total, page, pageSize, totalPages }; a page past the end gives the last one' }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+      responses: { '200': { description: 'Without page and pageSize: the last 80 lines, oldest first. Paged: { items, total, page, pageSize, totalPages }' }, '400': { description: page.invalid } }
   /api/v1/routes:
     get:
       summary: Upstreams of every route with live state

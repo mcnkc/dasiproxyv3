@@ -35,7 +35,16 @@ class DasiiClient {
         const post = (p, body) => this.request('POST', p, body || {});
         this.status = () => get('/api/status');
         this.bans = {
-            list: () => get('/api/bans'),
+            // No options: every ban (an array). { page, pageSize, search }:
+            // one page, newest first: { items, total, page, pageSize, totalPages }.
+            list: ({ page, pageSize, search } = {}) => {
+                const q = new URLSearchParams();
+                if (page !== undefined) q.set('page', String(page));
+                if (pageSize !== undefined) q.set('pageSize', String(pageSize));
+                if (search) q.set('search', String(search));
+                const qs = q.toString();
+                return get(qs ? `/api/bans?${qs}` : '/api/bans');
+            },
             add: (target, { minutes = 0, reason = '' } = {}) => post('/api/bans/add', { target, durationMinutes: minutes, reason }),
             remove: (target) => post('/api/bans/remove', { target }),
         };

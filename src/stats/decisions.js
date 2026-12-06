@@ -36,19 +36,30 @@ function createDecisionLog({ max = 5000, now = () => Date.now() } = {}) {
     // Newest first, optionally only rejections, with a simple text filter
     // over ip, host, path and reason.
     function recent({ limit = 50, blockedOnly = false, search = '' } = {}) {
-        const out = [];
-        const q = String(search).toLowerCase();
-        const all = [...entries.values()];
-        for (let i = all.length - 1; i >= 0 && out.length < limit; i--) {
-            const e = all[i];
-            if (blockedOnly && e.action !== 'reject') continue;
-            if (q && ![e.ip, e.host, e.path, e.reason, e.id].some((v) => v && String(v).toLowerCase().includes(q))) continue;
-            out.push(e);
-        }
-        return out;
+        return query({ offset: 0, limit, blockedOnly, search }).items;
     }
 
-    return { record, get: (id) => entries.get(id) || null, recent, size: () => entries.size };
+    const matches = (e, blockedOnly, q) => !(blockedOnly && e.action !== 'reject') && (!q || [e.ip, e.host, e.path, e.reason, e.id].some((v) => v && String(v).toLowerCase().includes(q)));
+
+    // One slice of the matching entries, newest first, and how many match
+    // in all (server-side paging of the logs page). `total` is null
+    // when `withTotal` is false: recent() stops at `limit`.
+    function query({ offset = 0, limit = 50, blockedOnly = false, search = '', withTotal = false } = {}) {
+        const items = [];
+        const q = String(search).toLowerCase();
+        const all = [...entries.values()];
+        let seen = 0;
+        for (let i = all.length - 1; i >= 0; i--) {
+            const e = all[i];
+            if (!matches(e, blockedOnly, q)) continue;
+            if (seen >= offset && items.length < limit) items.push(e);
+            seen++;
+            if (!withTotal && items.length >= limit) break;
+        }
+        return { items, total: withTotal ? seen : null };
+    }
+
+    return { record, get: (id) => entries.get(id) || null, recent, query, size: () => entries.size };
 }
 
 module.exports = { createDecisionLog };

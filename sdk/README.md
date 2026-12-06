@@ -31,7 +31,8 @@ const { DasiiClient, DasiiError } = require('./sdk/dasiiproxy');
 const api = new DasiiClient({ baseUrl: 'http://127.0.0.1:8081', token: process.env.DASII_TOKEN });
 
 await api.bans.add('203.0.113.9', { minutes: 60, reason: 'scanner' });
-const bans = await api.bans.list();
+const bans = await api.bans.list(); // every ban
+const page = await api.bans.list({ page: 1, pageSize: 25, search: 'scanner' }); // { items, total, page, pageSize, totalPages }
 await api.cache.purge('shop.example.com', '/blog');
 const doc = await api.config.export();
 const plan = await api.config.apply(doc, { dryRun: true });
