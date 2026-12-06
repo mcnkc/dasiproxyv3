@@ -134,11 +134,12 @@ const SPECIAL_SCHEME = /(?:https?|wss?|ftp|gopher):/i;
 
 // Parameters that carry a URL the browser is sent to, not one the server
 // fetches: OAuth redirect_uri (loopback by spec for native apps, RFC 8252),
-// return_to, returnUrl, next, continue, service (CAS), callback, goto,
-// destination. Local development links them to localhost all the time.
-// Compared with "_" and "-" removed, case ignored. Cloud metadata is still
-// blocked there.
-const LOOPBACK_ALLOWED_PARAM = /(?:redirect(?:ur[il])?|return(?:to|url)?|callback(?:url)?|next|continue|service|goto|dest(?:ination)?)$/i;
+// return_to, returnUrl, next, continue, goto. Local development points them
+// at localhost all the time. The whole name must match, or end in one after
+// "_" or "-" (post_logout_redirect_uri), case ignored. Names that servers
+// often fetch (callback, service, url, dest) are left out on purpose: an
+// app that needs one adds an allow rule. Cloud metadata is still blocked.
+const LOOPBACK_ALLOWED_PARAM = /(?:^|[_-])(?:redirect[_-]?ur[il]|return[_-]?(?:to|url)|next|continue|goto)$/i;
 
 // Cloud metadata hosts anywhere in the URL, and loopback hosts only as a
 // whole query parameter value ("?url=http://127.0.0.1/..."). A bare word
@@ -163,7 +164,7 @@ function ssrf(s) {
         if (pre === '?' || pre === '&') return true;
         if (pre !== '=') continue;
         const keyStart = Math.max(s.lastIndexOf('&', at), s.lastIndexOf('?', at)) + 1;
-        if (!LOOPBACK_ALLOWED_PARAM.test(s.slice(keyStart, at).replace(/[_-]/g, ''))) return true;
+        if (!LOOPBACK_ALLOWED_PARAM.test(s.slice(keyStart, at))) return true;
     }
     return false;
 }

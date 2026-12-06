@@ -292,8 +292,6 @@ test('WAF: SSRF without slashes, leading spaces, deep Log4Shell nesting; no fals
     }
     for (const url of [
         '/login?return_to=http://localhost:3000/',
-        '/cas/login?service=http://localhost:8080/',
-        '/?callback=http://127.0.0.1:5173/',
         '/?returnUrl=http://localhost/',
         '/?next=http://localhost:3000/dash',
         '/?continue=http%3A%2F%2F127.0.0.1%3A8080%2F',
@@ -304,6 +302,8 @@ test('WAF: SSRF without slashes, leading spaces, deep Log4Shell nesting; no fals
     ]) {
         assert.equal(inspect(url), null, url);
     }
+    // Only whole redirect names: server-fetched names and look-alikes stay blocked.
+    for (const url of ['/?callback=http://127.0.0.1:5173/', '/cas?service=http://localhost/', '/?fetchnext=http://127.0.0.1/', '/?imagereturnurl=http://localhost/']) assert.equal(inspect(url), 'ssrf', url);
     // Metadata stays blocked in a redirect parameter.
     assert.equal(inspect('/login?return_to=http://169.254.169.254/'), 'ssrf');
 });
