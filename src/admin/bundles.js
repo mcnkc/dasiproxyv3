@@ -220,7 +220,7 @@ function workspaceBundle(rt, deps) {
             return ok;
         },
         onRoutesChanged: () => deps.reloadVhosts && deps.reloadVhosts(),
-        onVhostAdded: (host) => rt.cloudflareFor(host).ensureRecords(host),
+        onVhostAdded: (host, opts) => rt.cloudflareFor(host).ensureRecords(host, opts),
         onVhostRemoved: (host) => rt.cloudflareFor(host).deleteRecords(host),
         // Attack mode is one state for the platform; a workspace may read it.
         attack: { status: () => ({ state: deps.attack.status().state, since: deps.attack.status().since, enabled: deps.attack.status().enabled }), active: () => deps.attack.active() },

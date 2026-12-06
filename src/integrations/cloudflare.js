@@ -1,12 +1,20 @@
 'use strict';
 
 // Cloudflare DNS adapter: keeps proxied A/AAAA records for routes.
-//   ensureRecords(domain)  create missing records; update the content of
+//   ensureRecords(domain, { catchAll })
+//                          create missing records; update the content of
 //                          records dasiiproxy created; never touch records
-//                          made by hand (no dasiiproxy comment)
-//   deleteRecords(domain)  delete only records dasiiproxy created
+//                          made by hand (no dasiiproxy comment). With
+//                          catchAll the "*.<domain>" wildcard as well.
+//   deleteRecords(domain)  delete only records dasiiproxy created, for the
+//                          domain and its "*.<domain>" wildcard
+//   ensureWildcard(domain) / deleteWildcard(domain)
+//                          the wildcard alone (catch-all turned on / off)
+// Ownership is the record comment, so a wildcard made by hand is never
+// changed or deleted.
 // Every call resolves to a list of { type, action, status } and never
 // throws; action is created | updated | kept | foreign | deleted | failed.
+// Entries for the wildcard name carry wildcard: true.
 // baseUrl is injectable so tests run against a local mock server.
 
 const http = require('http');
@@ -62,26 +70,36 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
     const ok = (r) => r.status >= 200 && r.status < 300 && (!r.json || r.json.success !== false);
     const zonePath = (c) => `/zones/${encodeURIComponent(c.cfZoneId)}/dns_records`;
 
-    async function list(c, domain) {
-        const r = await call('GET', `${zonePath(c)}?name=${encodeURIComponent(domain)}`);
+    // Records of exactly one name. The answer is filtered by name again, so
+    // a "*." lookup can never act on the records of a real subdomain.
+    async function list(c, name) {
+        const r = await call('GET', `${zonePath(c)}?name=${encodeURIComponent(name)}`);
         if (!ok(r) || !r.json || !Array.isArray(r.json.result)) return { error: r.status };
-        return { records: r.json.result };
+        return { records: r.json.result.filter((rec) => rec && String(rec.name).toLowerCase() === name) };
     }
 
-    async function ensureRecords(domain) {
-        const c = getConfig();
-        if (!(c.enableCloudflare && c.cfApiToken && c.cfZoneId && c.serverPublicIp)) return [];
-        const wanted = [['A', c.serverPublicIp]];
-        if (c.serverPublicIpv6) wanted.push(['AAAA', c.serverPublicIpv6]);
+    const ready = (c) => Boolean(c.enableCloudflare && c.cfApiToken && c.cfZoneId && c.serverPublicIp);
+    const canDelete = (c) => Boolean(c.enableCloudflare && c.cfApiToken && c.cfZoneId);
+    const wildcardOf = (domain) => `*.${domain}`;
+    const wantedOf = (c) => (c.serverPublicIpv6 ? [['A', c.serverPublicIp], ['AAAA', c.serverPublicIpv6]] : [['A', c.serverPublicIp]]);
+    const asWildcard = (out) => out.map((o) => ({ ...o, wildcard: true }));
+    const report = (out, name) => {
+        for (const o of out) (o.action === 'failed' ? log.error : log.info)('[CLOUDFLARE]', o.action, o.type, name, o.status);
+        return out;
+    };
+
+    // Creates or updates the records of one DNS name (a route's host or its
+    // "*." wildcard): A to serverPublicIp (+ AAAA to serverPublicIpv6), proxied.
+    async function ensureName(c, name) {
         const out = [];
         try {
-            const found = await list(c, domain);
+            const found = await list(c, name);
             if (found.error) {
                 log.error('[CLOUDFLARE ERROR] list failed:', found.error);
                 return [{ type: '*', action: 'failed', status: found.error }];
             }
             const cname = found.records.some((r) => r.type === 'CNAME');
-            for (const [type, content] of wanted) {
+            for (const [type, content] of wantedOf(c)) {
                 const existing = found.records.find((r) => r.type === type);
                 if (cname || (existing && existing.comment !== COMMENT)) {
                     out.push({ type, action: 'foreign', status: 200 }); // hand-made: leave it
@@ -95,7 +113,7 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
                     const r = await call('PATCH', `${zonePath(c)}/${existing.id}`, { content });
                     out.push({ type, action: ok(r) ? 'updated' : 'failed', status: r.status });
                 } else {
-                    const r = await call('POST', zonePath(c), { type, name: domain, content, proxied: true, comment: COMMENT });
+                    const r = await call('POST', zonePath(c), { type, name, content, proxied: true, comment: COMMENT });
                     out.push({ type, action: ok(r) ? 'created' : 'failed', status: r.status });
                 }
             }
@@ -103,16 +121,14 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
             log.error('[CLOUDFLARE ERROR] request failed:', err.message);
             return [{ type: '*', action: 'failed', status: 0 }];
         }
-        for (const o of out) (o.action === 'failed' ? log.error : log.info)('[CLOUDFLARE]', o.action, o.type, domain, o.status);
-        return out;
+        return report(out, name);
     }
 
-    async function deleteRecords(domain) {
-        const c = getConfig();
-        if (!(c.enableCloudflare && c.cfApiToken && c.cfZoneId)) return [];
+    // Deletes the records of one DNS name that dasiiproxy created.
+    async function deleteName(c, name) {
         const out = [];
         try {
-            const found = await list(c, domain);
+            const found = await list(c, name);
             if (found.error) {
                 log.error('[CLOUDFLARE ERROR] list failed:', found.error);
                 return [{ type: '*', action: 'failed', status: found.error }];
@@ -130,8 +146,37 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
             log.error('[CLOUDFLARE ERROR] request failed:', err.message);
             return [{ type: '*', action: 'failed', status: 0 }];
         }
-        for (const o of out) (o.action === 'failed' ? log.error : log.info)('[CLOUDFLARE]', o.action, o.type, domain, o.status);
+        return report(out, name);
+    }
+
+    // catchAll: also the "*.<domain>" record with the same settings, so the
+    // subdomains a catch-all route serves resolve to this server too.
+    async function ensureRecords(domain, { catchAll = false } = {}) {
+        const c = getConfig();
+        if (!ready(c)) return [];
+        const out = await ensureName(c, domain);
+        if (catchAll) out.push(...asWildcard(await ensureName(c, wildcardOf(domain))));
         return out;
+    }
+
+    // The route is gone: its records go, and so does the wildcard
+    // dasiiproxy made for it while it was a catch-all. Hand-made records stay.
+    async function deleteRecords(domain) {
+        const c = getConfig();
+        if (!canDelete(c)) return [];
+        const out = await deleteName(c, domain);
+        out.push(...asWildcard(await deleteName(c, wildcardOf(domain))));
+        return out;
+    }
+
+    // Catch-all turned on / off on a route that stays.
+    async function ensureWildcard(domain) {
+        const c = getConfig();
+        return ready(c) ? asWildcard(await ensureName(c, wildcardOf(domain))) : [];
+    }
+    async function deleteWildcard(domain) {
+        const c = getConfig();
+        return canDelete(c) ? asWildcard(await deleteName(c, wildcardOf(domain))) : [];
     }
 
     // Zone security level ("Under Attack" mode). Values Cloudflare accepts:
@@ -167,30 +212,40 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
         }
     }
 
+    // Read-only DNS check of one name: what ensureName would do.
+    async function nameStatus(c, name) {
+        const found = await list(c, name);
+        if (found.error) return { state: 'failed', status: found.error, records: [] };
+        const records = [];
+        const cname = found.records.find((r) => r.type === 'CNAME');
+        for (const [type, content] of wantedOf(c)) {
+            const e = found.records.find((r) => r.type === type);
+            let state = 'ok';
+            if (cname || (e && e.comment !== COMMENT)) state = 'foreign';
+            else if (!e) state = 'missing';
+            else if (e.content !== content) state = 'differs';
+            else if (e.proxied === false) state = 'proxiedOff';
+            records.push({ type, state, content: e ? e.content : null, wanted: content });
+        }
+        const order = ['failed', 'missing', 'differs', 'proxiedOff', 'foreign', 'ok'];
+        const worst = records.map((r) => r.state).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || 'ok';
+        return { state: worst, records };
+    }
+
     // Read-only DNS check of one route: what ensureRecords would do.
     // state: ok | missing | differs | foreign | proxiedOff | failed | off
-    async function dnsStatus(domain) {
+    // With catchAll the answer also has wildcard: { name, state, records }
+    // for "*.<domain>"; the route's own state is that of its own records.
+    async function dnsStatus(domain, { catchAll = false } = {}) {
         const c = getConfig();
-        if (!(c.enableCloudflare && c.cfApiToken && c.cfZoneId && c.serverPublicIp)) return { domain, state: 'off', records: [] };
+        if (!ready(c)) return { domain, state: 'off', records: [] };
         try {
-            const found = await list(c, domain);
-            if (found.error) return { domain, state: 'failed', status: found.error, records: [] };
-            const wanted = [['A', c.serverPublicIp]];
-            if (c.serverPublicIpv6) wanted.push(['AAAA', c.serverPublicIpv6]);
-            const records = [];
-            const cname = found.records.find((r) => r.type === 'CNAME');
-            for (const [type, content] of wanted) {
-                const e = found.records.find((r) => r.type === type);
-                let state = 'ok';
-                if (cname || (e && e.comment !== COMMENT)) state = 'foreign';
-                else if (!e) state = 'missing';
-                else if (e.content !== content) state = 'differs';
-                else if (e.proxied === false) state = 'proxiedOff';
-                records.push({ type, state, content: e ? e.content : null, wanted: content });
+            const out = { domain, ...(await nameStatus(c, domain)) };
+            if (catchAll) {
+                const name = wildcardOf(domain);
+                out.wildcard = { name, ...(await nameStatus(c, name)) };
             }
-            const order = ['failed', 'missing', 'differs', 'proxiedOff', 'foreign', 'ok'];
-            const worst = records.map((r) => r.state).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || 'ok';
-            return { domain, state: worst, records };
+            return out;
         } catch (err) {
             log.error('[CLOUDFLARE ERROR] request failed:', err.message);
             return { domain, state: 'failed', status: 0, records: [] };
@@ -200,7 +255,7 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
     // Generic call for other adapters (ban sync); never logs the token.
     const request = (method, apiPath, payload) => call(method, apiPath, payload);
 
-    return { ensureRecords, deleteRecords, dnsStatus, getSecurityLevel, setSecurityLevel, request };
+    return { ensureRecords, deleteRecords, ensureWildcard, deleteWildcard, dnsStatus, getSecurityLevel, setSecurityLevel, request };
 }
 
 module.exports = { createCloudflareClient, COMMENT };

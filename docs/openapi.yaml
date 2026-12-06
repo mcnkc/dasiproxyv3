@@ -317,7 +317,7 @@ paths:
   /api/v1/cloudflare/dns:
     get:
       summary: Read-only DNS state of every route
-      responses: { '200': { description: '{ routes: [{ domain, state, records }] }' } }
+      responses: { '200': { description: '{ routes: [{ domain, state, records, wildcard? }] } (wildcard: { name, state, records } of a catch-all route)' } }
   /api/v1/cloudflare/dns/sync:
     post:
       summary: Create or fix the DNS records dasiiproxy owns for one route

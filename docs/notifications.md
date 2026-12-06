@@ -85,3 +85,12 @@ changing anything: `ok`, `missing`, `differs` (other IP), `proxiedOff`,
 `foreign` (made by hand), `failed`, `off` (Cloudflare integration off).
 `POST /api/v1/cloudflare/dns/sync { domain }` creates or fixes the records
 dasiiproxy owns. The Entegrasyonlar page shows the list with a fix button.
+
+A catch-all route (`catchAll`) also gets a `*.<domain>` wildcard record with
+the same settings (A/AAAA to the server IPs, proxied). It is created when
+catch-all is turned on, when the route is saved or synced, and deleted when
+catch-all is turned off or the route is removed. Like every other record it
+is dasiiproxy's only if it carries the dasiiproxy comment: a wildcard made by
+hand is reported as `foreign` and never changed or deleted. The status of a
+catch-all route has `wildcard: { name, state, records }`; the route's own
+`state` stays the state of its own records.

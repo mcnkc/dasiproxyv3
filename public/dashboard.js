@@ -2206,19 +2206,25 @@
                 .then((r) => {
                     clear(box);
                     if (!r.routes.length) return box.append(emptyState(t('ui.routes.empty')));
-                    for (const d of r.routes) {
-                        const kind = d.state === 'ok' ? 'ok' : d.state === 'off' || d.state === 'foreign' ? '' : 'warn';
-                        const fix = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.cfsync.fix'), attrs: { type: 'button', hidden: !['missing', 'differs'].includes(d.state) } });
+                    // One row per DNS name; a catch-all route also has its
+                    // "*.<domain>" wildcard. Fix syncs both names of the route.
+                    const row = (domain, name, state) => {
+                        const kind = state === 'ok' ? 'ok' : state === 'off' || state === 'foreign' ? '' : 'warn';
+                        const fix = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.cfsync.fix'), attrs: { type: 'button', hidden: !['missing', 'differs'].includes(state) } });
                         fix.addEventListener('click', async () => {
                             try {
-                                await api('POST', '/api/v1/cloudflare/dns/sync', { domain: d.domain });
+                                await api('POST', '/api/v1/cloudflare/dns/sync', { domain });
                                 toast(t('ui.common.saved'));
                                 load();
                             } catch (e) {
                                 fail(e);
                             }
                         });
-                        box.append(h('div', { class: 'cert-row' }, [h('strong', { class: 'grow data', text: d.domain }), chip(t(`ui.cfsync.dnsStates.${d.state}`), kind), fix]));
+                        return h('div', { class: 'cert-row' }, [h('strong', { class: 'grow data', text: name }), chip(t(`ui.cfsync.dnsStates.${state}`), kind), fix]);
+                    };
+                    for (const d of r.routes) {
+                        box.append(row(d.domain, d.domain, d.state));
+                        if (d.wildcard) box.append(row(d.domain, d.wildcard.name, d.wildcard.state));
                     }
                 })
                 .catch((e) => clear(box).append(errorState(e)));

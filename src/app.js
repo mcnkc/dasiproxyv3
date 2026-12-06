@@ -1348,7 +1348,7 @@ function createApp(options = {}) {
         version,
         updater,
         generateApiKey,
-        onVhostAdded: (domain) => cloudflare.ensureRecords(domain),
+        onVhostAdded: (domain, opts) => cloudflare.ensureRecords(domain, opts),
         getDashboardPort: () => dashboardPort,
         isReady: () => ready,
     });

@@ -1484,7 +1484,7 @@
             "applied": "{{created}} eklendi · {{deleted}} silindi · {{failed}} hata",
             "error": "Hata: {{error}}",
             "dnsTitle": "DNS kayıtları",
-            "dnsHint": "Her rotanın Cloudflare DNS kaydı durumu. Elle eklenmiş kayıtlara dokunulmaz.",
+            "dnsHint": "Her rotanın Cloudflare DNS kaydı durumu; tanımsız subdomainleri yakalayan domainlerde *.domain kaydı da listelenir. Elle eklenmiş kayıtlara dokunulmaz.",
             "fix": "Düzelt",
             "dnsStates": {
                 "ok": "Doğru",
@@ -1759,7 +1759,7 @@
             "baseRoute": "Temel rota (hedef port)",
             "base": "Temel rota",
             "catchAll": "Tanımsız subdomainleri yakala",
-            "catchAllHint": "Açıkken rotası olmayan her *.{{domain}} isteği bu temel rotaya gider. Kapalıyken dasiiproxy'nin 404 sayfası gösterilir.",
+            "catchAllHint": "Açıkken rotası olmayan her *.{{domain}} isteği bu temel rotaya gider. Kapalıyken dasiiproxy'nin 404 sayfası gösterilir. Cloudflare DNS yönetimi açıksa *.{{domain}} kaydı da eklenir; kapatınca yalnızca dasiiproxy'nin eklediği kayıt silinir.",
             "catchAllOn": "*.{{domain}} → temel rota",
             "catchAllOff": "Tanımsız subdomain → 404",
             "addSub": "Subdomain ekle",

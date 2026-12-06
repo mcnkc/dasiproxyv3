@@ -403,6 +403,16 @@ function createHandlers(b, shared) {
             const r = b.vhosts.setOptions(body.domain, options);
             if (!r.ok) throw new HttpError(400, 'vhost.upstreams', t('errors.upstreamsInvalid'));
             b.vhosts.save();
+            // Catch-all switched: the "*.<domain>" DNS record follows (only
+            // records dasiiproxy made are ever deleted). Not awaited, like
+            // the records of a new route.
+            const was = current.options.catchAll === true;
+            const now = options.catchAll === true;
+            if (was !== now) {
+                dnsLook = null;
+                const cf = cfFor(r.host);
+                (now ? cf.ensureWildcard(r.host) : cf.deleteWildcard(r.host)).catch(() => {});
+            }
             return { success: true, vhosts: b.vhosts.toJSON() };
         },
         // Microcache statistics and purge (by route, optionally by path prefix).
@@ -506,9 +516,9 @@ function createHandlers(b, shared) {
         'GET /api/v1/cloudflare/dns': () => {
             if (dnsLook && Date.now() - dnsLook.at < DNS_STATUS_TTL_MS) return dnsLook.promise;
             const promise = (async () => {
-                const domains = [...b.vhosts.entries()].map(([d]) => d).slice(0, 200);
+                const routes = [...b.vhosts.entries()].slice(0, 200);
                 const out = [];
-                for (const d of domains) out.push(await cfFor(d).dnsStatus(d));
+                for (const [d, r] of routes) out.push(await cfFor(d).dnsStatus(d, { catchAll: r.options.catchAll === true }));
                 return { routes: out };
             })();
             const look = { at: Date.now(), promise };
@@ -522,8 +532,10 @@ function createHandlers(b, shared) {
             dnsLook = null;
             const body = await readBody(req);
             const domain = String(body.domain || '').toLowerCase();
-            if (!b.vhosts.get(domain)) throw new HttpError(404, 'vhost.notFound', t('errors.vhostNotFound'));
-            return { domain, result: await cfFor(domain).ensureRecords(domain), status: await cfFor(domain).dnsStatus(domain) };
+            const route = b.vhosts.get(domain);
+            if (!route) throw new HttpError(404, 'vhost.notFound', t('errors.vhostNotFound'));
+            const opts = { catchAll: route.options.catchAll === true };
+            return { domain, result: await cfFor(domain).ensureRecords(domain, opts), status: await cfFor(domain).dnsStatus(domain, opts) };
         },
         // Notification center.
         'GET /api/v1/notify': () => b.notifier.status(),
@@ -645,7 +657,9 @@ function createHandlers(b, shared) {
                 throw new HttpError(400, 'vhost.domain', t('errors.domainInvalid', { domain: String(body.domain) }));
             }
             dnsLook = null;
-            if (b.onVhostAdded) b.onVhostAdded(result.host);
+            // A route saved again keeps its options; a catch-all keeps its wildcard.
+            const saved = b.vhosts.get(result.host);
+            if (b.onVhostAdded) b.onVhostAdded(result.host, { catchAll: Boolean(saved && saved.options.catchAll === true) });
             return { success: true, vhosts: b.vhosts.toJSON(), ...(result.warning ? { warning: result.warning } : {}) };
         },
         'POST /api/vhosts/delete': async ({ req }) => {

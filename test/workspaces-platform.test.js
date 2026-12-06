@@ -207,6 +207,22 @@ test('Cloudflare: every call uses the credentials of the workspace that owns the
     assert.equal((await admin(ctx, 'POST', `${B.base}/vhosts/add`, { domain: 'new.b.test', port: upstream.port })).status, 200);
     await new Promise((r) => setTimeout(r, 100));
     assert.ok(cf.calls.length > 0 && cf.calls.every((c) => c.token === TOKEN.B && c.zone === ZONE.B), JSON.stringify(cf.calls));
+    // Catch-all: the workspace member cannot switch it (no Cloudflare call); the
+    // platform owner can, and the "*." record goes to the owning workspace's zone.
+    cf.calls.length = 0;
+    assert.equal((await call(A.owner, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: true })).status, 403);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(cf.calls.length, 0);
+    assert.equal((await admin(ctx, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: true })).status, 200);
+    for (let i = 0; i < 100 && !cf.records.some((r) => r.name === '*.a.test'); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(cf.records.filter((r) => r.name === '*.a.test').map((r) => r.zone), [ZONE.A]);
+    assert.ok(cf.calls.length > 0 && cf.calls.every((c) => c.token === TOKEN.A && c.zone === ZONE.A), JSON.stringify(cf.calls));
+    const wsDns = (await call(A.viewer, 'GET', `${A.base}/cloudflare/dns`)).json.routes.find((r) => r.domain === 'a.test');
+    assert.equal(wsDns.wildcard.name, '*.a.test');
+    cf.calls.length = 0;
+    assert.equal((await admin(ctx, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: null })).status, 200);
+    for (let i = 0; i < 100 && !cf.calls.some((c) => c.method === 'DELETE'); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(cf.calls.some((c) => c.method === 'DELETE') && cf.calls.every((c) => c.token === TOKEN.A && c.zone === ZONE.A), JSON.stringify(cf.calls));
     // Ban sync status and plan read the workspace's own bans with its own zone; dry run stays the default.
     assert.equal(B.rt.settings.get().cloudflareBanSync.mode, 'dry-run');
 });
