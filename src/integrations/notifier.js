@@ -222,7 +222,10 @@ function createNotifier({ getConfig, log, now = () => Date.now(), post = default
         return { ...sent, heldNow: held.length, quietNow: inQuiet(s.quietHours, hourIn(timeZone(), now())), channels: channels().map((c) => ({ id: c.id, type: c.type, events: c.events || ['*'], minSeverity: c.minSeverity || 'info' })) };
     }
 
-    return { notify, tick, test, status, flushDigest };
+    // True while quiet hours hold back non-critical alerts.
+    const isQuiet = () => inQuiet(settings().quietHours, hourIn(timeZone(), now()));
+
+    return { notify, tick, test, status, flushDigest, isQuiet };
 }
 
 // POST JSON (object) or a prepared string body with extra headers.

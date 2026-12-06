@@ -197,12 +197,33 @@ function createApp(options = {}) {
 
     // Followers stay silent: health and attack events are also seen by the
     // leader, so one alert goes out per cluster.
-    const notifier = follower ? { notify() {}, tick() {}, test: () => ({ ok: false, code: 'notify.notConfigured' }), status: () => null } : createNotifier({ getConfig: cfg, log, timeZone: () => cfg().timezone, ...(options.notifierPost ? { post: options.notifierPost } : {}) });
+    const notifier = follower ? { notify() {}, tick() {}, isQuiet: () => false, test: () => ({ ok: false, code: 'notify.notConfigured' }), status: () => null } : createNotifier({ getConfig: cfg, log, timeZone: () => cfg().timezone, ...(options.notifierPost ? { post: options.notifierPost } : {}) });
     // Certificate expiry alerts (manual and ACME certificates); only the
-    // leader checks, so one alert goes out per cluster.
+    // leader checks, so one alert goes out per cluster. A certificate whose
+    // names all belong to one workspace (the rule workspace owners import
+    // by) alerts that workspace's channels; others the platform's. A
+    // warning is not handed over during quiet hours: it is sent, with its
+    // details, at the first check after them.
+    function certNotifier(cert) {
+        const names = Array.isArray(cert.names) ? cert.names.map((n) => String(n).toLowerCase()) : [];
+        if (names.length && workspaces) {
+            for (const rt of workspaces.list()) if (names.every((n) => rt.vhosts.get(n))) return rt.notifier;
+        }
+        return notifier;
+    }
     const certAlerts = follower
         ? null
-        : createExpiryAlerts({ file: path.join(dataDir, 'cert-alerts.json'), listCerts: () => tlsManager.store.list(), notify: (...a) => notifier.notify(...a), getDays: () => tlsManager.httpsSettings().expiryAlertDays, log });
+        : createExpiryAlerts({
+              file: path.join(dataDir, 'cert-alerts.json'),
+              listCerts: () => tlsManager.store.list(),
+              notify: (event, domain, detail, cert) => {
+                  const n = certNotifier(cert || {});
+                  if (event === 'certs.expiring' && n.isQuiet && n.isQuiet()) return false;
+                  return n.notify(event, domain, detail);
+              },
+              getDays: () => tlsManager.httpsSettings().expiryAlertDays,
+              log,
+          });
     function checkCertExpiry() {
         try {
             certAlerts.check();
@@ -1467,10 +1488,13 @@ function createApp(options = {}) {
             const expiry = setInterval(checkCertExpiry, 60 * 60 * 1000);
             expiry.unref();
             timers.push(expiry);
-            setTimeout(() => {
+            const first = setTimeout(() => {
                 tlsManager.renewTick();
                 checkCertExpiry();
-            }, 30000).unref();
+            }, 30000);
+            first.unref();
+            // clearInterval in close() clears a timeout too.
+            timers.push(first);
         }
         if (options.healthChecks !== false) health.start();
         if (updater && options.updateChecks !== false) updater.start();

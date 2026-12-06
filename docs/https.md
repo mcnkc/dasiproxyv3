@@ -36,6 +36,9 @@ as many days left as a threshold in `https.expiryAlertDays` (default
 has expired, `certs.expired` (critical). The message names the
 certificate, the names it covers, the days left and the end date.
 
+In `config.json` (an excerpt: through the settings API or CLI send the
+whole `https` object, which replaces the stored one):
+
 ```json
 { "https": { "expiryAlertDays": [30, 14, 7, 1] } }
 ```
@@ -47,13 +50,21 @@ certificate, the names it covers, the days left and the end date.
   them. A replaced or renewed certificate (new fingerprint) starts over; a
   removed one is forgotten.
 - An alert that no channel took (no channel configured, filtered out,
-  notifier cooldown) is tried again at the next check.
+  notifier cooldown) is tried again at the next check. A warning is not
+  queued for the quiet-hours digest (which only counts alerts): it goes
+  out with its details at the first check after quiet hours. "Delivered"
+  means handed to a channel, not confirmed by it.
+- On the last day the message says 1 day left (days begun, not whole).
 - `[]` turns the alerts off. The setting takes effect without a restart.
 - ACME certificates are normally renewed `acme.renewDays` (30) days ahead,
-  so an alert for one means renewal keeps failing.
-- Certificates are platform-wide, so the alerts use the platform's
-  notification channels, not a workspace's. In cluster mode only the
-  leader checks. See [notifications.md](notifications.md) for routing.
+  so an alert for one means renewal keeps failing, or that an old
+  `acme-*` certificate stayed in the store after `acme.domains` changed
+  (remove it on the HTTPS page).
+- A certificate whose names all belong to one workspace's routes (the
+  rule workspace owners import certificates by) alerts that workspace's
+  notification channels; every other one the platform's. In cluster mode
+  only the leader checks. See [notifications.md](notifications.md) for
+  routing.
 
 ## Authenticated Origin Pulls (mTLS)
 

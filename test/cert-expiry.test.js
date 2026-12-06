@@ -15,7 +15,7 @@ const { createNotifier } = require('../src/integrations/notifier');
 const { createCertStore } = require('../src/tls/certs');
 const { createSettings } = require('../src/config/settings');
 const { selfSigned } = require('../src/tls/der');
-const { startApp, makeDataDir } = require('./helpers');
+const { startApp, makeDataDir, admin } = require('./helpers');
 
 const quiet = { info() {}, error() {}, warn() {} };
 const DAY = 86400000;
@@ -78,7 +78,7 @@ test('each threshold fires once per certificate, expired fires once more', () =>
         [
             ['certs.expiring', 'main', 14],
             ['certs.expiring', 'main', 7],
-            ['certs.expiring', 'main', 0],
+            ['certs.expiring', 'main', 1],
             ['certs.expired', 'main', undefined],
         ]
     );
@@ -155,7 +155,7 @@ test('real certificates through the notifier: Turkish warning, critical expired 
     assert.match(embed.description, /soon/);
     assert.equal(sent[0].body.content, undefined); // warning: no @here
     const fields = Object.fromEntries(embed.fields.map((f) => [f.name, f.value]));
-    assert.equal(fields['Kalan gün'], '`6`');
+    assert.equal(fields['Kalan gün'], '`7`'); // 6.5 days: the 7th day has begun
     assert.equal(fields['Alan adları'], '`soon.test, www.soon.test`');
     // Seven days later the certificate has expired: a critical alert.
     clock.t += 7 * DAY;
@@ -205,6 +205,35 @@ test('app: a cluster follower does not check certificates', async () => {
     const ctx = await startApp({ appOptions: { healthChecks: false, cluster: role } });
     try {
         assert.equal(ctx.app.certAlerts, null);
+    } finally {
+        await ctx.close();
+    }
+});
+
+test('app: a workspace certificate alerts that workspace; quiet hours keep a warning for later, not for the digest', async () => {
+    const ctx = await startApp({ config: { multiUser: { enabled: true, forcePasswordChange: false }, https: { expiryAlertDays: [10] } }, appOptions: { healthChecks: false, notifierPost: () => {} } });
+    try {
+        const id = (await admin(ctx, 'POST', '/api/v1/workspaces', { name: 'Alfa' })).json.workspace.id;
+        assert.equal((await admin(ctx, 'POST', `/api/v1/workspaces/${id}/vhosts/add`, { domain: 'ws.test', port: 3000 })).status, 200);
+        const rt = ctx.app.workspaces.get(id);
+        const got = { ws: [], platform: [] };
+        rt.notifier.notify = (event, domain) => (got.ws.push([event, domain]), true);
+        let quiet = true;
+        rt.notifier.isQuiet = () => quiet;
+        const mine = selfSigned(['ws.test'], { days: 8 });
+        ctx.app.tls.store.put('ws', mine.cert, mine.key);
+        // Quiet hours in the workspace: nothing handed over, nothing remembered.
+        assert.deepEqual(ctx.app.certAlerts.check(), []);
+        assert.deepEqual(got.ws, []);
+        quiet = false;
+        assert.deepEqual(ctx.app.certAlerts.check(), [{ name: 'ws', level: 10 }]);
+        assert.deepEqual(got.ws, [['certs.expiring', 'ws']]);
+        // A certificate with a name outside the workspace stays with the platform.
+        const mixed = selfSigned(['ws.test', 'other.test'], { days: 8 });
+        ctx.app.tls.store.put('mixed', mixed.cert, mixed.key);
+        ctx.app.certAlerts.check();
+        assert.deepEqual(got.ws, [['certs.expiring', 'ws']]);
+        assert.ok(ctx.app.certAlerts.state().mixed === undefined || ctx.app.certAlerts.state().mixed.level === 10);
     } finally {
         await ctx.close();
     }

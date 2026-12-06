@@ -212,7 +212,7 @@
             },
             "certs_expired": {
                 "title": "Sertifikanın süresi doldu",
-                "body": "{{domain}} sertifikasının süresi doldu. Bu sertifika artık kullanılmıyor; yenisini ekleyin ya da ACME ile yeniden alın."
+                "body": "{{domain}} sertifikasının süresi doldu; HTTPS ziyaretçileri hata görüyor. Yenisini ekleyin ya da ACME ile yeniden alın."
             }
         },
         "fields": {

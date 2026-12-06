@@ -46,9 +46,11 @@ function levelOf(validTo, days, t0) {
 }
 
 // listCerts(): entries like certStore.list() ({ name, names, validTo,
-// fingerprint256 }). notify(event, domain, detail): the notifier; a falsy
-// result (nothing delivered, e.g. no channel or cooldown) is retried on the
-// next check.
+// fingerprint256 }). notify(event, domain, detail, cert): delivers the
+// alert (the caller picks the notifier, e.g. the workspace that owns the
+// certificate); a falsy or 'held' result (nothing delivered: no channel,
+// cooldown, quiet hours) is retried on the next check, so a held alert is
+// not reduced to a count in the digest.
 function createExpiryAlerts({ file, listCerts, notify, getDays = () => DEFAULT_DAYS, now = () => Date.now(), log }) {
     const state = readState(file, log);
 
@@ -84,9 +86,10 @@ function createExpiryAlerts({ file, listCerts, notify, getDays = () => DEFAULT_D
             const names = (c.names || []).slice(0, 10).join(', ');
             const ok =
                 level === EXPIRED
-                    ? notify('certs.expired', c.name, { names, validTo: until })
-                    : notify('certs.expiring', c.name, { names, daysLeft: Math.max(0, Math.floor((c.validTo - t0) / DAY)), validTo: until });
-            if (!ok) continue;
+                    ? notify('certs.expired', c.name, { names, validTo: until }, c)
+                    : // Days begun, so the last day reads "1", not "0".
+                      notify('certs.expiring', c.name, { names, daysLeft: Math.max(1, Math.ceil((c.validTo - t0) / DAY)), validTo: until }, c);
+            if (!ok || ok === 'held') continue;
             state[c.name] = { fp, level };
             changed = true;
             sent.push({ name: c.name, level: level === EXPIRED ? 'expired' : level });
