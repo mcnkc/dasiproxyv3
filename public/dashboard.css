@@ -342,7 +342,7 @@ textarea {
 .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--form-row-gap, 6px);
     min-width: 0;
 }
 .field > span {
@@ -424,7 +424,7 @@ textarea {
     display: grid;
     grid-auto-flow: column;
     justify-content: start;
-    /* .form-actions sets gap: 10px later in this file; keep the shared row gap. */
+    /* Wins over .form-actions { gap: 10px } by specificity; keep the shared row gap. */
     gap: var(--form-row-gap) 10px;
     margin-top: 0;
 }
