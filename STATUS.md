@@ -8,6 +8,13 @@ Reports: docs/v3.3-report.md (PR author), docs/v3.2.1-report.md.
 
 ## Done
 
+- PRs #16-#26 merged on `integrate/prs-16-26` with review fixes, one
+  commit per PR fix (bans import guards, WAF anchors, webhook retry
+  rules, Windows agent lock order, cert alerts per workspace and quiet
+  hours, catch-all DNS owner-only and per-name serial, countries card
+  without flags), one shared pager for bans / logs / audit, en.json for
+  every key, CLI and setup in the configured language.
+
 - 3.5.0 review fixes: Windows agent work dir admin-only (was a SYSTEM
   LPE via ProgramData), v3.5.0 floor enforced by both agents, request
   removed only after status.json, Linux TERM trap and lock fd closed for

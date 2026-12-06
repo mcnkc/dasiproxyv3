@@ -1,3 +1,23 @@
+# Upgrading from 3.5.0 to the next release
+
+No file format changes.
+
+- **WAF:** with `wafMode: block` (the default) the new SSRF, Log4Shell and
+  CRLF rules block from the first request. A site that passes
+  `http://127.0.0.1/...` or a cloud metadata host in a query value, or
+  `${jndi:` in a header, gets 403. Run `wafMode: monitor` for a day
+  first if unsure, and read the `ssrf`, `log4shell` and `crlf` rule
+  names in the logs.
+- **`GET /api/audit`:** the paged answer is now
+  `{ items, total, page, pageSize, totalPages }` (was `limit`, `pages`),
+  the same as `/api/bans` and `/api/logs`. `limit` and `q` still work
+  as aliases of `pageSize` and `search`. A bad page answers
+  `page.invalid`. Without paging parameters the plain array is unchanged.
+- **Language:** `language` defaults to `tr`; nothing changes until it
+  is set to `en` (Ayarlar, or `setup.js --language en`).
+- **Catch-all DNS:** only workspace owners and platform admins create or
+  remove the `*.domain` record; an editor's toggle changes the route only.
+
 # Upgrading from 3.4.2 to 3.5.0
 
 No file format changes. Update once more by hand; from then on the

@@ -4,6 +4,45 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+Pull requests #16 to #26, merged with review fixes. Upgrade notes:
+[docs/upgrading.md](docs/upgrading.md).
+
+### Added
+
+- Ban import and export (#26): JSON or CSV from the Yasaklar page and
+  `dasiiproxy bans export|import` (`-` reads stdin). A preview comes
+  first; merge keeps the current bans, replace removes the ones not in
+  the file. A replace that would delete bans while the file has invalid
+  rows or nothing to add stops (409 `ban.import.replaceUnsafe`) until it
+  is confirmed (`--force`). Ranges wider than /8 (IPv4) or /16 (IPv6)
+  and loopback are refused; CSV cells are guarded against formulas.
+- Certificate expiry notifications (#17): `certs_expiring` and
+  `certs_expired`, to the workspace whose domains the certificate covers;
+  warnings wait for the end of quiet hours.
+- Wildcard DNS for catch-all domains (#18): with Cloudflare on, turning
+  catch-all on adds `*.domain` and turning it off removes only the record
+  dasiiproxy added. Owner role only; a hand-made record is never touched.
+- WAF rules (#23): SSRF (cloud metadata hosts, loopback as a whole query
+  value), Log4Shell (also in header values) and CRLF injection.
+- Webhook retries (#22): only transient failures, Retry-After honoured
+  (it can only lengthen the wait), jitter, no retry for certificate
+  errors or a hook removed meanwhile.
+- English dashboard (#24): `language` setting (`tr`, `en`) for the
+  dashboard, CLI, setup, notifications, API errors and the status page;
+  `setup.js --language`.
+- Traffic by country (#25) on the overview, from `CF-IPCountry`.
+- Audit log filters (#20): text, event, IP, user and date range.
+
+### Changed
+
+- Bans, logs and the audit log are paged on the server (#19, #20) with
+  one contract: `?page=&pageSize=&search=` answering
+  `{ items, total, page, pageSize, totalPages }`; a page past the end
+  answers the last page. Search folds the Turkish dotted and dotless i.
+- Windows update agent (#16): an admin-only lock file instead of a
+  global mutex; directories are checked before the lock.
+- Form rows (#21): buttons line up with fields in Firefox.
+
 ## [3.5.0] - 2026-11-30
 
 Upgrade notes: [docs/upgrading.md](docs/upgrading.md).
