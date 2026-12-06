@@ -100,7 +100,10 @@ $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powe
 # no one else; the update dir below it is created the same way.
 $TrustedSids = @('S-1-5-32-544', 'S-1-5-18', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
 $WriteRights = [Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
-function Test-AdminOnlyDir([string]$Dir) {
+# -Strict: no access at all for anyone else, not even read. For the work
+# root, which holds the lock file: a user who can read it could open the
+# lock first and hold it (the same block the mutex had).
+function Test-AdminOnlyDir([string]$Dir, [switch]$Strict) {
     $item = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
     if (-not $item -or -not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
     # The .NET call, not Get-Acl: no module autoload to depend on.
@@ -108,7 +111,7 @@ function Test-AdminOnlyDir([string]$Dir) {
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $TrustedSids) { return $false }
     foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
         if ($ace.AccessControlType -ne 'Allow' -or $ace.IdentityReference.Value -in $TrustedSids) { continue }
-        if ($ace.FileSystemRights -band $WriteRights) { return $false }
+        if ($Strict -or ($ace.FileSystemRights -band $WriteRights)) { return $false }
     }
     return $true
 }
@@ -143,11 +146,26 @@ function Enter-AgentLock([string]$Path) {
 }
 
 $lock = $null
+$script:DirRefused = $false
 try {
+    $backupRoot = Split-Path -Parent $WorkRoot
+    # A fresh install may not have made it yet; created admin-only here, and
+    # an existing one (perhaps planted by a user) must already be admin-only.
+    # Checked before the lock: the lock file lives in it.
+    if (-not (Test-Path -LiteralPath $backupRoot)) { New-AdminOnlyDir $backupRoot }
+    if (-not (Test-AdminOnlyDir $backupRoot)) { $script:DirRefused = $true; throw "$backupRoot yalnızca yöneticilerin yazabildiği bir klasör değil; kurulum programını yeniden çalıştırın." }
+    if (-not (Test-Path -LiteralPath $WorkRoot)) { New-AdminOnlyDir $WorkRoot }
+    if (-not (Test-AdminOnlyDir $WorkRoot -Strict)) { $script:DirRefused = $true; throw "$WorkRoot yalnızca yöneticilerin erişebildiği bir klasör değil." }
+    # Taken before the request is read: a run that does not hold it reads
+    # and writes nothing (status, request).
+    $lock = Enter-AgentLock (Join-Path $WorkRoot 'agent.lock')
+    if (-not $lock) { exit 0 }
+    # The run that held the lock before may have taken the request already.
+    if (-not (Test-Path -LiteralPath $RequestFile)) { exit 0 }
+
     # The request is read once and removed as soon as status.json says what
     # happens to it (a broken request is not retried every minute, and the
-    # dashboard never sees neither a request nor a running job). Nothing is
-    # written before the lock is held.
+    # dashboard never sees neither a request nor a running job).
     $item = Get-Item -LiteralPath $RequestFile -Force
     $raw = $null
     if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le 4096) {
@@ -159,17 +177,6 @@ try {
     $tag = if ($req -and ($req.PSObject.Properties.Name -contains 'tag')) { [string]$req.tag } else { '' }
     $id = if ($req -and ($req.PSObject.Properties.Name -contains 'id')) { [string]$req.id } else { '' }
     if ($id -match '^[a-f0-9]{1,32}$') { $script:Id = $id }
-
-    $backupRoot = Split-Path -Parent $WorkRoot
-    # A fresh install may not have made it yet; created admin-only here, and
-    # an existing one (perhaps planted by a user) must already be admin-only.
-    # Checked before the lock: the lock file lives in it.
-    if (-not (Test-Path -LiteralPath $backupRoot)) { New-AdminOnlyDir $backupRoot }
-    if (-not (Test-AdminOnlyDir $backupRoot)) { throw "$backupRoot yalnızca yöneticilerin yazabildiği bir klasör değil; kurulum programını yeniden çalıştırın." }
-    if (-not (Test-Path -LiteralPath $WorkRoot)) { New-AdminOnlyDir $WorkRoot }
-    if (-not (Test-AdminOnlyDir $WorkRoot)) { throw "$WorkRoot yalnızca yöneticilerin yazabildiği bir klasör değil." }
-    $lock = Enter-AgentLock (Join-Path $WorkRoot 'agent.lock')
-    if (-not $lock) { exit 0 }
 
     if ($tag -cnotmatch $TagPattern) {
         Write-Status 'failed' 'Geçersiz sürüm etiketi; istek yok sayıldı.'
@@ -249,6 +256,9 @@ try {
     # Keep only the newest work dirs (they hold a copy of the old code).
     Get-ChildItem -LiteralPath $WorkRoot -Directory | Sort-Object Name -Descending | Select-Object -Skip 2 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
+    # Without the lock this run owns neither the status nor the request (a
+    # running agent may be writing them); a refused dir is still reported.
+    if (-not $lock -and -not $script:DirRefused) { exit 0 }
     Add-Log $_.Exception.Message
     try { Write-Status 'failed' $_.Exception.Message } catch { }
     Remove-Request

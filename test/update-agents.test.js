@@ -229,3 +229,16 @@ test('exe build never packs its own output dir', () => {
     const build = read('installers/windows/exe/build.ps1');
     assert.ok(build.includes(String.raw`if ($_.FullName.StartsWith($Out + '\', [StringComparison]::OrdinalIgnoreCase)) { return }`));
 });
+
+test('windows agent: the lock comes before the request, the catch path writes nothing without it', () => {
+    const ps = read('installers/windows/update-agent.ps1');
+    const lockAt = ps.indexOf('$lock = Enter-AgentLock');
+    // The request is only read (and re-checked) once the lock is held.
+    assert.ok(lockAt > 0 && lockAt < ps.indexOf('$item = Get-Item -LiteralPath $RequestFile'));
+    assert.ok(ps.indexOf("if (-not (Test-Path -LiteralPath $RequestFile)) { exit 0 }", lockAt) > lockAt);
+    // A run without the lock leaves status and request alone, except to report a refused dir.
+    assert.match(ps, /\} catch \{\r?\n(?:\s*#[^\n]*\r?\n)*\s*if \(-not \$lock -and -not \$script:DirRefused\) \{ exit 0 \}/);
+    // The work root holding the lock grants nobody else even read access.
+    assert.match(ps, /Test-AdminOnlyDir \$WorkRoot -Strict/);
+    assert.match(ps, /if \(\$Strict -or \(\$ace\.FileSystemRights -band \$WriteRights\)\) \{ return \$false \}/);
+});
