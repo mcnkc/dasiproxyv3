@@ -55,7 +55,7 @@ sudo bash install.sh
 
 Code goes to `/opt/dasiiproxy` (root-owned), state to `/var/lib/dasiiproxy`.
 Re-running the script updates the install; a failed start rolls back. Pin a
-release with `DASIIPROXY_REF=v3.5.0`.
+release with `DASIIPROXY_REF=v3.6.0`.
 
 Installers live per platform in `installers/`: `linux/` (script, systemd
 units, update agent), `windows/` (`install.ps1`, update agent, `exe/` for

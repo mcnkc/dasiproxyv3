@@ -4,6 +4,8 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [3.6.0] - 2026-12-07
+
 Pull requests #16 to #26, merged with review fixes. Upgrade notes:
 [docs/upgrading.md](docs/upgrading.md).
 

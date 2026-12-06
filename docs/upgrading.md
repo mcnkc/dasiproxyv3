@@ -1,4 +1,4 @@
-# Upgrading from 3.5.0 to the next release
+# Upgrading from 3.5.0 to 3.6.0
 
 No file format changes.
 

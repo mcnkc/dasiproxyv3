@@ -1,5 +1,10 @@
 # STATUS
 
+3.6.0 on `main`: PRs #16-#26 (aclxkatirant) with review fixes: ban import
+and export, certificate expiry alerts, catch-all wildcard DNS, WAF SSRF /
+Log4Shell / CRLF rules, webhook retries, English locale, traffic by
+country, one server pager for bans, logs and audit. CI: Firefox ui-smoke
+dropped (the runner's Firefox broke subgrid alignment and SSE logging).
 3.5.0 on `main` via PR #15 (efecrtgl) plus review fixes: Güncellemeler page
 and update agents (docs/updates.md), installers grouped under `installers/`. 3.4.2 on `main` (Kullanıcılar page, Domainler blocks, workspace pill). 3.4.1: profile pictures. 3.4.0: green dashboard palette again, paged audit log, and the
 security items left open after 3.3.0. 3.3.0: PR #14 (efecrtgl) with review
