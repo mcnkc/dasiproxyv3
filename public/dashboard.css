@@ -392,6 +392,12 @@ textarea {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-2) 30%, transparent);
 }
 .form-grid {
+    /* Row gap inside every item (label, control, hint). All items must use
+       this one value: a subgrid whose row gap differs from the parent's gets
+       half the difference as extra margin, and items with different gaps
+       then land on different lines (Firefox put a button 5px below the
+       input beside it, Chromium 2px). */
+    --form-row-gap: 6px;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
     gap: var(--space-4);
@@ -404,7 +410,7 @@ textarea {
     grid-row: span 3;
     display: grid;
     grid-template-rows: subgrid;
-    row-gap: 6px;
+    row-gap: var(--form-row-gap);
     align-content: start;
 }
 /* A button (or button group) in a form grid sits on the controls' row. */
@@ -418,7 +424,8 @@ textarea {
     display: grid;
     grid-auto-flow: column;
     justify-content: start;
-    column-gap: 10px;
+    /* .form-actions sets gap: 10px later in this file; keep the shared row gap. */
+    gap: var(--form-row-gap) 10px;
     margin-top: 0;
 }
 /* Buttons in a form grid are as tall as the controls beside them. */

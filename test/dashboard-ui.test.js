@@ -142,3 +142,55 @@ test('audit log paging: page window and rows-per-page choices', () => {
     const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'tr.json'), 'utf8'));
     assert.equal(dict.ui.audit.rows.replace('{{n}}', 15), '15 satır');
 });
+
+// Form grids: every item is a subgrid spanning label, control and hint rows.
+// A subgrid whose row gap differs from the parent's gets half the difference
+// as extra margin, so items with different row gaps put their controls on
+// different lines (Firefox: a .form-actions button 5px below the input
+// beside it, because .form-actions { gap: 10px } overrode the 6px row gap).
+// This resolves the cascade for the items dashboard.js puts in a form grid
+// and requires one row gap for all of them.
+test('form grids: every kind of item gets the same subgrid row gap', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'dashboard.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Plain rules only (the regex skips at-rule preludes and matches the rules inside them).
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m, order) => ({
+        selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+        decls: Object.fromEntries(
+            m[2]
+                .split(';')
+                .map((d) => d.split(':'))
+                .filter((p) => p.length >= 2)
+                .map(([k, ...v]) => [k.trim(), v.join(':').trim()])
+        ),
+        order,
+    }));
+    // Selectors that can match a direct child of .form-grid with the given
+    // class ('' = no class), with their specificity (classes and pseudo-classes).
+    const matching = (cls) => {
+        const out = ['.form-grid > *'];
+        if (cls) out.push(`.${cls}`, `.form-grid > .${cls}`);
+        if (cls !== 'field') out.push('.form-grid > :not(.field)');
+        return out;
+    };
+    const specificity = (sel) => (sel.match(/\.[\w-]+/g) || []).length;
+    const rowGap = (cls) => {
+        let best = null;
+        for (const r of rules) {
+            for (const sel of r.selectors) {
+                if (!matching(cls).includes(sel)) continue;
+                const value = r.decls['row-gap'] ?? (r.decls.gap && r.decls.gap.split(/\s+(?![^(]*\))/)[0]);
+                if (value === undefined) continue;
+                const rank = [specificity(sel), r.order];
+                if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1])) best = { value, rank, sel };
+            }
+        }
+        return best && best.value;
+    };
+    // The kinds of items dashboard.js puts straight into a form grid.
+    assert.match(js, /h\('div', \{ class: 'form-grid' \}, \[[^\n]*h\('div', \{ class: 'form-actions' \}/);
+    assert.match(js, /h\('div', \{ class: 'form-grid' \}, \[[^\n]*h\('div', \{\}, \[h\('button'/);
+    const gaps = Object.fromEntries(['field', 'form-actions', ''].map((cls) => [cls || '(plain)', rowGap(cls)]));
+    assert.equal(gaps.field, 'var(--form-row-gap)', JSON.stringify(gaps));
+    assert.deepEqual(new Set(Object.values(gaps)), new Set(['var(--form-row-gap)']), JSON.stringify(gaps));
+    assert.match(css, /\.form-grid \{[^}]*--form-row-gap: 6px;/);
+});
