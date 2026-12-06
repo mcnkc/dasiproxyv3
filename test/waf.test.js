@@ -274,3 +274,36 @@ test('WAF: Log4Shell in a header is blocked by the proxy, passed in monitor mode
     }
     await up.close();
 });
+
+// Review fixes: bypasses that URL parsers still read as the target host, and
+// false positives on real sites (redirect parameters, multi-line text).
+test('WAF: SSRF without slashes, leading spaces, deep Log4Shell nesting; no false positives', () => {
+    for (const [url, rule] of [
+        ['/?url=http:169.254.169.254/latest', 'ssrf'],
+        ['/?url=http:/169.254.169.254/', 'ssrf'],
+        ['/?url=https:\\169.254.169.254/', 'ssrf'],
+        ['/?url=%20http://127.0.0.1/', 'ssrf'],
+        ['/?url=%09%20//localhost/', 'ssrf'],
+        ['/?x=${' + '${::-'.repeat(11) + 'j' + '}'.repeat(11) + 'ndi:ldap://e/a}', 'log4shell'],
+        ['/r?to=x%0d%0aLocation:%20https://evil.example', 'crlf'],
+        ['/r?to=x%0d%0aLocation:/evil', 'crlf'],
+    ]) {
+        assert.equal(inspect(url), rule, url);
+    }
+    for (const url of [
+        '/login?return_to=http://localhost:3000/',
+        '/cas/login?service=http://localhost:8080/',
+        '/?callback=http://127.0.0.1:5173/',
+        '/?returnUrl=http://localhost/',
+        '/?next=http://localhost:3000/dash',
+        '/?continue=http%3A%2F%2F127.0.0.1%3A8080%2F',
+        '/contact?message=Hi%0ALocation:%20Istanbul',
+        '/?m=x%0AHTTP/2%20is%20slow',
+        '/?q=note:169.254.169.254',
+        '/?a=http://example.com/x?b=1',
+    ]) {
+        assert.equal(inspect(url), null, url);
+    }
+    // Metadata stays blocked in a redirect parameter.
+    assert.equal(inspect('/login?return_to=http://169.254.169.254/'), 'ssrf');
+});

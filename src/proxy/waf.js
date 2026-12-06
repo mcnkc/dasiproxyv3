@@ -34,7 +34,9 @@ function hasJndi(s) {
         if (next === s) return false;
         s = next;
     }
-    return JNDI.test(s);
+    // Still nested after all rounds: Log4j has no depth limit, and no real
+    // value nests lookups that deep.
+    return JNDI.test(s) || s.includes('${');
 }
 
 const log4shell = (s) => s.includes('${') && hasJndi(s);
@@ -124,30 +126,44 @@ function classifyHost(raw) {
 // "/"), optional userinfo, then the host. Group 1 is the character before
 // it, group 2 the host. Starts only after a non-word character, so the
 // scheme scan never restarts inside a word (linear). "+" is left out of the
-// scheme: in a raw query it is a space ("see+http://...").
-const URL_HOST = /(^|[^\w.-])(?:[a-z][\w.-]*:)?[/\\]{2}(?:[^/\\?#@\s]*@)?(\[[0-9a-f:.]*\]|[\w.-]+)/gi;
+// scheme: in a raw query it is a space ("see+http://..."). The special
+// schemes need no slashes at all: URL parsers read "http:169.254.169.254"
+// and "http:/169.254.169.254" as that host.
+const URL_HOST = /(^|[^\w.-])(?:(?:https?|wss?|ftp|gopher):[/\\]*|(?:[a-z][\w.-]*:)?[/\\]{2})(?:[^/\\?#@\s]*@)?(\[[0-9a-f:.]*\]|[\w.-]+)/gi;
+const SPECIAL_SCHEME = /(?:https?|wss?|ftp|gopher):/i;
 
-// The OAuth parameter for native app redirects, which must be a loopback
-// URL (RFC 8252). Cloud metadata is still blocked there.
-const LOOPBACK_ALLOWED_PARAM = /(?:^|_)redirect_uri$/i;
+// Parameters that carry a URL the browser is sent to, not one the server
+// fetches: OAuth redirect_uri (loopback by spec for native apps, RFC 8252),
+// return_to, returnUrl, next, continue, service (CAS), callback, goto,
+// destination. Local development links them to localhost all the time.
+// Compared with "_" and "-" removed, case ignored. Cloud metadata is still
+// blocked there.
+const LOOPBACK_ALLOWED_PARAM = /(?:redirect(?:ur[il])?|return(?:to|url)?|callback(?:url)?|next|continue|service|goto|dest(?:ination)?)$/i;
 
 // Cloud metadata hosts anywhere in the URL, and loopback hosts only as a
 // whole query parameter value ("?url=http://127.0.0.1/..."). A bare word
 // such as "localhost" never matches: it needs "//" in front. The Host header
 // is never looked at.
 function ssrf(s) {
-    if (!s.includes('//') && !s.includes('\\\\')) return false;
+    if (!s.includes('//') && !s.includes('\\\\') && !SPECIAL_SCHEME.test(s)) return false;
     const q = s.indexOf('?');
     URL_HOST.lastIndex = 0;
     for (let m = URL_HOST.exec(s); m; m = URL_HOST.exec(s)) {
         const kind = classifyHost(m[2]);
         if (kind === 'metadata') return true;
         if (kind !== 'loopback' || q < 0 || m.index < q) continue;
-        const pre = m[1];
+        // URL parsers drop leading spaces and control characters: "?url= http://127.0.0.1".
+        // m.index is where group 1 (the character before the URL) sits.
+        let at = m.index;
+        let pre = m[1];
+        if (pre !== '' && pre.charCodeAt(0) <= 0x20) {
+            while (at > 0 && s.charCodeAt(at) <= 0x20) at--;
+            pre = s.charCodeAt(at) <= 0x20 ? '' : s[at];
+        }
         if (pre === '?' || pre === '&') return true;
         if (pre !== '=') continue;
-        const keyStart = Math.max(s.lastIndexOf('&', m.index), s.lastIndexOf('?', m.index)) + 1;
-        if (!LOOPBACK_ALLOWED_PARAM.test(s.slice(keyStart, m.index))) return true;
+        const keyStart = Math.max(s.lastIndexOf('&', at), s.lastIndexOf('?', at)) + 1;
+        if (!LOOPBACK_ALLOWED_PARAM.test(s.slice(keyStart, at).replace(/[_-]/g, ''))) return true;
     }
     return false;
 }
@@ -156,8 +172,10 @@ function ssrf(s) {
 
 // Any CR or LF in the path, but in the query only when it starts a header
 // line (or a status line) that a backend copying the value into a response
-// header would emit. A multi-line text field sent by a GET form passes.
-const HEADER_LINE = /[\r\n][ \t]*(?:(?:set-cookie2?|location|refresh|content-(?:type|length|disposition|security-policy)|access-control-allow-[a-z-]+|x-xss-protection|transfer-encoding|cache-control)[ \t]*:|http\/\d)/i;
+// header would emit. A multi-line text field sent by a GET form passes,
+// also one with a line like "Location: Istanbul" or "HTTP/2 is slow":
+// Location counts only with a URL after it, HTTP/x only as a status line.
+const HEADER_LINE = /[\r\n][ \t]*(?:(?:set-cookie2?|refresh|content-(?:type|length|disposition|security-policy)|access-control-allow-[a-z-]+|x-xss-protection|transfer-encoding|cache-control)[ \t]*:|location[ \t]*:[ \t]*(?:[a-z][\w+.-]*:|[/\\])|http\/\d(?:\.\d)?[ \t]+\d{3}\b)/i;
 
 function crlf(s) {
     if (!s.includes('\n') && !s.includes('\r')) return false;
