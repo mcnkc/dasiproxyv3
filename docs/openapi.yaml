@@ -471,8 +471,22 @@ paths:
   /api/audit:
     get:
       summary: Audit log, newest first
-      parameters: [{ name: limit, in: query, schema: { type: integer, maximum: 500 } }]
-      responses: { '200': { description: '[{ time, event, ip, detail }]' } }
+      description: >-
+        Without page or a filter: the latest entries kept in memory (limit, at most 500) as an array,
+        as before. With page or any filter: one page of the whole retained log (audit.log and
+        audit.log.1), filtered on the server, as { items, total, page, limit, pages }; limit is then
+        1-200 (default 25). Filters combine. from/to are inclusive, epoch ms or ISO 8601 (a date
+        without a zone is UTC). A bad value answers 400 audit.badQuery naming the parameter.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 }, description: 'rows; at most 200 with page or a filter' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: 'case-insensitive text in the event code, its Turkish label, the IP or the detail' }
+        - { name: event, in: query, schema: { type: string, maxLength: 100 }, description: 'exact event code (auth.login) or a group (auth.*)' }
+        - { name: ip, in: query, schema: { type: string }, description: 'exact IP, compared in canonical form' }
+        - { name: actor, in: query, schema: { type: string, maxLength: 100 }, description: 'member user name, API token id or admin access actor (case-insensitive)' }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses: { '200': { description: '[{ time, event, ip, detail }] or { items: [{ time, event, ip, detail }], total, page, limit, pages }' }, '400': { description: audit.badQuery } }
 # ---- generated from src/admin/routes.js by scripts/openapi-sync.js; do not edit below ----
   /api/v1/workspaces/{id}/status:
     get: { summary: 'Workspace-scoped GET /api/status: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }

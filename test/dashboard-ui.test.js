@@ -123,8 +123,9 @@ test('domains page: adding a subdomain types only the prefix; catch-all goes thr
     assert.match(dialog, /\/api\/v1\/routes\/upstreams', \{ domain: host, catchAll: catchAll\.checked \? true : null \}/);
 });
 
-// The audit log is paged in the browser: 5/10/15/25/50 rows per page, the
-// choice kept in localStorage (an unknown stored value falls back to 10).
+// The audit log is paged on the server: 5/10/15/25/50 rows per page, the
+// choice kept in localStorage (an unknown stored value falls back to 10);
+// pageWindow clamps the page to the server's total.
 test('audit log paging: page window and rows-per-page choices', () => {
     const vm = require('vm');
     const fnSrc = js.match(/^ {4}function pageWindow\(total, page, size\) \{[\s\S]*?^ {4}\}$/m);
@@ -138,7 +139,8 @@ test('audit log paging: page window and rows-per-page choices', () => {
     assert.deepEqual({ ...pageWindow(0, 1, 15) }, { page: 1, pages: 1, start: 0, end: 0 });
     assert.match(js, /const AUDIT_PAGE_SIZES = \[5, 10, 15, 25, 50\];/);
     assert.match(js, /return AUDIT_PAGE_SIZES\.includes\(n\) \? n : AUDIT_PAGE_SIZE_DEFAULT;/);
-    assert.match(js, /api\('GET', '\/api\/audit\?limit=500'\)/);
+    assert.doesNotMatch(js, /\/api\/audit\?limit=500/, 'no client-side paging of the latest 500');
+    assert.match(js, /api\('GET', `\/api\/audit\?\$\{qs\}`\)/);
     const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'tr.json'), 'utf8'));
     assert.equal(dict.ui.audit.rows.replace('{{n}}', 15), '15 satır');
 });
@@ -193,4 +195,34 @@ test('form grids: every kind of item gets the same subgrid row gap', () => {
     assert.equal(gaps.field, 'var(--form-row-gap)', JSON.stringify(gaps));
     assert.deepEqual(new Set(Object.values(gaps)), new Set(['var(--form-row-gap)']), JSON.stringify(gaps));
     assert.match(css, /\.form-grid \{[^}]*--form-row-gap: 6px;/);
+});
+
+// Audit filters: the query string the page sends, with the date inputs
+// read as whole days in the dashboard's time zone (Europe/Istanbul, UTC+3).
+test('audit log filters: query string and zone-aware day range', () => {
+    const vm = require('vm');
+    const grab = (name) => {
+        const m = js.match(new RegExp(`^ {4}function ${name}\\([^)]*\\) \\{[\\s\\S]*?^ {4}\\}$`, 'm'));
+        assert.ok(m, `${name} not found`);
+        return m[0].trim();
+    };
+    const auditQuery = vm.runInNewContext(`${grab('zoneDayStart')}\n(${grab('auditQuery')})`, { URLSearchParams, Intl, Date, Number, String });
+    const qs = new URLSearchParams(auditQuery({ page: 2, size: 15, q: 'giriş', event: 'auth.login', from: '2026-03-01', to: '2026-03-31' }, 'Europe/Istanbul'));
+    assert.equal(qs.get('page'), '2');
+    assert.equal(qs.get('limit'), '15');
+    assert.equal(qs.get('q'), 'giriş');
+    assert.equal(qs.get('event'), 'auth.login');
+    assert.equal(new Date(Number(qs.get('from'))).toISOString(), '2026-02-28T21:00:00.000Z');
+    assert.equal(new Date(Number(qs.get('to'))).toISOString(), '2026-03-31T20:59:59.999Z');
+    // Across a DST change (Berlin: last Sunday of March).
+    const berlin = new URLSearchParams(auditQuery({ page: 1, size: 10, from: '2026-03-29', to: '2026-03-29' }, 'Europe/Berlin'));
+    assert.equal(new Date(Number(berlin.get('from'))).toISOString(), '2026-03-28T23:00:00.000Z');
+    assert.equal(new Date(Number(berlin.get('to'))).toISOString(), '2026-03-29T21:59:59.999Z');
+    // Empty filters are left out; a malformed day is ignored.
+    assert.equal(auditQuery({ page: 1, size: 10, q: '', event: '', from: '', to: 'x' }, 'UTC'), 'page=1&limit=10');
+    // The page has the controls and sends a filter change back to page 1.
+    const page = js.slice(js.indexOf('    function renderAudit(root) {'), js.indexOf('    // ------------------------------------------------------- rule engine'));
+    for (const key of ['ui.audit.search', 'ui.audit.eventAll', 'ui.audit.from', 'ui.audit.to', 'ui.audit.clear', 'ui.audit.noMatch']) assert.ok(page.includes(`t('${key}')`), key);
+    assert.match(page, /for \(const el of \[eventSelect, fromInput, toInput\]\) el\.addEventListener\('change', reload\);/);
+    assert.match(page, /localStorage\.setItem\('auditPageSize', String\(size\)\)/);
 });

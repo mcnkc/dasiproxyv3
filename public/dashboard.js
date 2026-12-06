@@ -2511,14 +2511,69 @@
             return AUDIT_PAGE_SIZE_DEFAULT;
         }
     }
+    // Epoch ms of midnight starting day (y, m 1-12, d) in time zone `tz`;
+    // d may run past the month end (Date.UTC normalizes it).
+    function zoneDayStart(y, m, d, tz) {
+        const guess = Date.UTC(y, m - 1, d);
+        const offset = (ms) => {
+            try {
+                const p = {};
+                for (const part of new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms))) p[part.type] = Number(part.value);
+                return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+            } catch {
+                return -new Date(ms).getTimezoneOffset() * 60000;
+            }
+        };
+        const first = guess - offset(guess);
+        // A DST change between the guess and the answer moves the offset once.
+        return guess - offset(first);
+    }
+    // Query string of one audit page: filters from the form, days of the
+    // date inputs read in the dashboard's time zone, `to` inclusive.
+    function auditQuery({ page, size, q, event, from, to }, tz) {
+        const sp = new URLSearchParams({ page: String(page), limit: String(size) });
+        if (q) sp.set('q', q);
+        if (event) sp.set('event', event);
+        const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.split('-').map(Number) : null);
+        const f = day(from);
+        const e = day(to);
+        if (f) sp.set('from', String(zoneDayStart(f[0], f[1], f[2], tz)));
+        if (e) sp.set('to', String(zoneDayStart(e[0], e[1], e[2] + 1, tz) - 1));
+        return sp.toString();
+    }
     function renderAudit(root) {
         root.append(pageHead(t('ui.titles.audit'), t('ui.audit.subtitle')));
+        // Filters and paging run on the server over the whole retained log.
+        const search = h('input', { attrs: { type: 'search', placeholder: t('ui.audit.search'), 'aria-label': t('ui.audit.search'), maxlength: '200' } });
+        const events = lookup('ui.events') || {};
+        const eventSelect = select(
+            [['', t('ui.audit.eventAll')]].concat(
+                Object.keys(events)
+                    .map((k) => [k.replace(/_/g, '.'), tCode('events', k)])
+                    .sort((x, y) => x[1].localeCompare(y[1], 'tr'))
+            ),
+            '',
+            { 'aria-label': t('ui.audit.eventLabel') }
+        );
+        const fromInput = input({ type: 'date', 'aria-label': t('ui.audit.from') });
+        const toInput = input({ type: 'date', 'aria-label': t('ui.audit.to') });
+        const clearBtn = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.audit.clear'), attrs: { type: 'button' } });
+        root.append(
+            h('div', { class: 'audit-filters', attrs: { role: 'search', 'aria-label': t('ui.audit.filtersLabel') } }, [
+                h('label', { class: 'search' }, [icon('search'), search]),
+                eventSelect,
+                h('label', { class: 'audit-filters__date' }, [h('span', { text: t('ui.audit.from') }), fromInput]),
+                h('label', { class: 'audit-filters__date' }, [h('span', { text: t('ui.audit.to') }), toInput]),
+                clearBtn,
+            ])
+        );
         const box = h('div', {}, [skeleton(6)]);
         const pager = h('div', { class: 'pager' });
         root.append(box, pager);
-        let list = [];
         let page = 1;
         let size = auditPageSize();
+        let timer = null;
+        let seq = 0;
         const sizeSelect = select(
             AUDIT_PAGE_SIZES.map((n) => [n, t('ui.audit.rows', { n })]),
             size
@@ -2531,16 +2586,16 @@
                 // storage blocked: the choice lasts for this page only
             }
             page = 1;
-            draw();
+            load();
         });
-        function draw() {
+        const filtered = () => Boolean(search.value.trim() || eventSelect.value || fromInput.value || toInput.value);
+        function draw(data) {
             clear(box);
             clear(pager);
-            if (!list.length) return box.append(emptyState(t('ui.audit.empty')));
-            const w = pageWindow(list.length, page, size);
-            page = w.page;
+            if (!data.items.length) return box.append(emptyState(filtered() ? t('ui.audit.noMatch') : t('ui.audit.empty')));
+            const w = pageWindow(data.total, page, size);
             const tbody = h('tbody');
-            for (const e of list.slice(w.start, w.end)) {
+            for (const e of data.items) {
                 tbody.append(
                     h('tr', {}, [
                         h('td', { text: when(Date.parse(e.time)) }),
@@ -2554,29 +2609,56 @@
             const prev = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.prev'), attrs: { type: 'button', disabled: w.page <= 1 } });
             const next = h('button', { class: 'btn btn--secondary btn--compact', text: t('ui.common.next'), attrs: { type: 'button', disabled: w.page >= w.pages } });
             prev.addEventListener('click', () => {
-                page--;
-                draw();
+                page = w.page - 1;
+                load();
             });
             next.addEventListener('click', () => {
-                page++;
-                draw();
+                page = w.page + 1;
+                load();
             });
             pager.append(
                 prev,
-                h('span', { text: t('ui.common.pageOf', { page: w.page, total: w.pages, count: num(list.length) }) }),
+                h('span', { text: t('ui.common.pageOf', { page: w.page, total: w.pages, count: num(data.total) }) }),
                 next,
                 h('label', { class: 'pager__size' }, [h('span', { text: t('ui.audit.perPage') }), sizeSelect])
             );
         }
-        // The server keeps the latest 500 entries; they are paged here.
-        api('GET', '/api/audit?limit=500').then(
-            (entries) => {
-                list = entries;
-                draw();
-            },
-            (e) => clear(box).append(errorState(e))
-        );
-        return {};
+        async function load() {
+            const mine = ++seq;
+            const qs = auditQuery({ page, size, q: search.value.trim(), event: eventSelect.value, from: fromInput.value, to: toInput.value }, state.tz);
+            try {
+                const data = await api('GET', `/api/audit?${qs}`);
+                if (mine !== seq) return; // a newer request is on its way
+                // Past the last page (entries rotated out, filters changed): show the last one.
+                const w = pageWindow(data.total, page, size);
+                if (!data.items.length && data.total > 0 && w.page !== page) {
+                    page = w.page;
+                    return load();
+                }
+                draw(data);
+            } catch (e) {
+                if (mine === seq) clear(box).append(errorState(e));
+            }
+        }
+        function reload() {
+            clearTimeout(timer);
+            page = 1;
+            load();
+        }
+        search.addEventListener('input', () => {
+            clearTimeout(timer);
+            timer = setTimeout(reload, 250);
+        });
+        for (const el of [eventSelect, fromInput, toInput]) el.addEventListener('change', reload);
+        clearBtn.addEventListener('click', () => {
+            search.value = '';
+            eventSelect.value = '';
+            fromInput.value = '';
+            toInput.value = '';
+            reload();
+        });
+        load();
+        return { destroy: () => clearTimeout(timer) };
     }
 
     // ------------------------------------------------------- rule engine

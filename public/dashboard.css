@@ -1547,6 +1547,32 @@ textarea {
     font-size: 13px;
     color: var(--muted);
 }
+/* Audit log filters (search, event, date range), above the table. */
+.audit-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+.audit-filters > .search {
+    flex: 1 1 240px;
+}
+.audit-filters > .select {
+    width: auto;
+    max-width: 260px;
+}
+.audit-filters__date {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+}
+.audit-filters__date .input {
+    width: auto;
+}
+
 /* Rows per page, next to the page buttons. */
 .pager__size {
     display: flex;

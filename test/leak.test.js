@@ -405,7 +405,7 @@ test('path traversal, id guessing, header, query and body tricks', async () => {
     }
     // Log, export and backup-like endpoints with file-ish parameters.
     const day = new Date().toISOString().slice(0, 10);
-    for (const q of [`?file=../../${bId}/logs/access-${day}.log`, `?date=../../${bId}/logs/access-${day}`, `?workspace=${bId}`, `?id=${bId}`, `?workspaceId=${bId}`, `?dir=${encodeURIComponent(B.rt.logsDir())}`, `?path=${encodeURIComponent(path.join(B.rt.logsDir(), `access-${day}.log`))}`, '?sid=../../x', `?sid=${bId}`]) {
+    for (const q of [`?file=../../${bId}/logs/access-${day}.log`, `?date=../../${bId}/logs/access-${day}`, `?workspace=${bId}`, `?id=${bId}`, `?workspaceId=${bId}`, `?dir=${encodeURIComponent(B.rt.logsDir())}`, `?path=${encodeURIComponent(path.join(B.rt.logsDir(), `access-${day}.log`))}`, '?sid=../../x', `?sid=${bId}`, '?page=1&limit=200', `?page=1&q=${bId}`, '?q=beta-needle&event=ban.*']) {
         for (const p of ['/access-logs', '/sessions/logs', '/audit', '/config/export', '/decisions', '/summary']) {
             const res = await call(A.owner, 'GET', `${A.base}${p}${q}`);
             assert.ok(res.status < 500, `${p}${q} -> ${res.status}`);

@@ -23,6 +23,7 @@ const { redactUrl } = require('../integrations/webhooks');
 const ascode = require('../config/ascode');
 const { HttpError, readBody } = require('./http');
 const { pageParams, searchParam, matches, pageOf } = require('./paging');
+const { parseQuery: parseAuditQuery, QUERY_KEYS: AUDIT_QUERY_KEYS } = require('./audit');
 const { UpdateError } = require('../update/manager');
 
 // Route options that decide where traffic goes: the platform owner's.
@@ -360,7 +361,16 @@ function createHandlers(b, shared) {
             return { samples: list.length, final, baseline, changed, rules: [...perRule.values()].sort((a, b) => b.matches - a.matches) };
         },
 
-        'GET /api/audit': ({ url }) => b.audit.recent(Math.min(500, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 100))),
+        // No filter and no page: the latest entries from memory, as an array
+        // (the answer older clients expect). Otherwise one page of the
+        // whole retained log: { items, total, page, limit, pages }.
+        'GET /api/audit': ({ url }) => {
+            const sp = url.searchParams;
+            if (!AUDIT_QUERY_KEYS.some((k) => sp.has(k))) return b.audit.recent(Math.min(500, Math.max(1, parseInt(sp.get('limit'), 10) || 100)));
+            const parsed = parseAuditQuery(sp);
+            if (parsed.error) throw new HttpError(400, 'audit.badQuery', t('errors.auditQuery', { param: parsed.error }));
+            return b.audit.query(parsed.query);
+        },
         'GET /api/posture': ({ role }) => posture(role),
         // Everything the overview needs in one call (P23).
         'GET /api/summary': ({ role, url }) => summary(role, url),
