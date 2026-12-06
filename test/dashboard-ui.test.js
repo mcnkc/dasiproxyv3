@@ -125,7 +125,14 @@ test('domains page: adding a subdomain types only the prefix; catch-all goes thr
 
 // The audit log is paged on the server: 5/10/15/25/50 rows per page, the
 // choice kept in localStorage (an unknown stored value falls back to 10);
-// pageWindow clamps the page to the server's total.
+test('new list chrome sits on the spacing scale (audit filters, countries, ban import)', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'dashboard.css'), 'utf8');
+    const block = (sel) => css.slice(css.indexOf(`${sel} {`), css.indexOf('}', css.indexOf(`${sel} {`)));
+    for (const sel of ['.audit-filters', '.audit-filters__date', '.country', '.import-warn']) {
+        assert.doesNotMatch(block(sel), /(?:gap|padding|margin)(?:-\w+)?:[^;]*\b(?:6|10|14)px/, sel);
+    }
+});
+
 test('audit log paging: the shared server pager, one request per page', () => {
     const page = js.slice(js.indexOf('    function renderAudit(root) {'), js.indexOf('    // ------------------------------------------------------- rule engine'));
     assert.match(page, /serverPager\(\{ storageKey: 'auditPageSize', sizes: PAGE_SIZES, fallback: 10,/);
