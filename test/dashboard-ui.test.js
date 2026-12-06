@@ -191,9 +191,12 @@ test('form grids: every kind of item gets the same subgrid row gap', () => {
     assert.match(js, /h\('div', \{ class: 'form-grid' \}, \[[^\n]*h\('div', \{ class: 'form-actions' \}/);
     assert.match(js, /h\('div', \{ class: 'form-grid' \}, \[[^\n]*h\('div', \{\}, \[h\('button'/);
     const gaps = Object.fromEntries(['field', 'form-actions', ''].map((cls) => [cls || '(plain)', rowGap(cls)]));
-    assert.equal(gaps.field, 'var(--form-row-gap)', JSON.stringify(gaps));
-    assert.deepEqual(new Set(Object.values(gaps)), new Set(['var(--form-row-gap)']), JSON.stringify(gaps));
-    assert.match(css, /\.form-grid \{[^}]*--form-row-gap: 6px;/);
+    // Equal to the grid's own row gap: no difference for a browser to split.
+    assert.deepEqual(new Set(Object.values(gaps)), new Set(['var(--form-gap)']), JSON.stringify(gaps));
+    assert.match(css, /\.form-grid \{[^}]*--form-gap: var\(--space-4\);[^}]*gap: var\(--form-gap\);/);
+    // The label and the hint still sit --form-row-gap from the control.
+    assert.match(css, /\.form-grid > \.field > :first-child \{\s*margin-bottom: calc\(var\(--form-row-gap\) - var\(--form-gap\)\);/);
+    assert.match(css, /\.form-grid > \.field > :nth-child\(3\) \{\s*margin-top: calc\(var\(--form-row-gap\) - var\(--form-gap\)\);/);
 });
 
 // Audit filters: the query string the page sends, with the date inputs

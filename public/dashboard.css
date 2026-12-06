@@ -342,7 +342,7 @@ textarea {
 .field {
     display: flex;
     flex-direction: column;
-    gap: var(--form-row-gap, 6px);
+    gap: 6px;
     min-width: 0;
 }
 .field > span {
@@ -392,15 +392,17 @@ textarea {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-2) 30%, transparent);
 }
 .form-grid {
-    /* Row gap inside every item (label, control, hint). All items must use
-       this one value: a subgrid whose row gap differs from the parent's gets
-       half the difference as extra margin, and items with different gaps
-       then land on different lines (Firefox put a button 5px below the
-       input beside it, Chromium 2px). */
+    /* Every item is a subgrid of three rows (label, control, hint) whose
+       row gap equals the grid's own: a subgrid gap that differs from the
+       parent's is split as extra margin, and browsers place an item with
+       empty rows (a button) differently (Firefox put it 5px below the
+       input beside it). The label and the hint are pulled toward the
+       control instead, so they sit --form-row-gap from it. */
+    --form-gap: var(--space-4);
     --form-row-gap: 6px;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-    gap: var(--space-4);
+    gap: var(--form-gap);
     align-items: start;
 }
 .form-grid:has(> :last-child:nth-child(-n + 4)) {
@@ -410,8 +412,14 @@ textarea {
     grid-row: span 3;
     display: grid;
     grid-template-rows: subgrid;
-    row-gap: var(--form-row-gap);
+    row-gap: var(--form-gap);
     align-content: start;
+}
+.form-grid > .field > :first-child {
+    margin-bottom: calc(var(--form-row-gap) - var(--form-gap));
+}
+.form-grid > .field > :nth-child(3) {
+    margin-top: calc(var(--form-row-gap) - var(--form-gap));
 }
 /* A button (or button group) in a form grid sits on the controls' row. */
 .form-grid > :not(.field) {
@@ -424,8 +432,8 @@ textarea {
     display: grid;
     grid-auto-flow: column;
     justify-content: start;
-    /* Wins over .form-actions { gap: 10px } by specificity; keep the shared row gap. */
-    gap: var(--form-row-gap) 10px;
+    /* Wins over .form-actions { gap: 10px } by specificity; keep the grid's row gap. */
+    gap: var(--form-gap) 10px;
     margin-top: 0;
 }
 /* Buttons in a form grid are as tall as the controls beside them. */
