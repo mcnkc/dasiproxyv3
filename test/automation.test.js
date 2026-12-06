@@ -120,6 +120,7 @@ test('outbound webhooks: matching events, HMAC signature, retries, give up after
     const hooks = createWebhooks({
         getConfig: () => config,
         log: quiet,
+        random: () => 0.5, // no jitter
         setTimer: (fn, ms) => timers.push({ fn, ms }),
         send: (url, body, headers, done) => {
             calls.push({ url, body, headers });

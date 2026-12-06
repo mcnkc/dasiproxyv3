@@ -34,9 +34,33 @@ Every audited change (dashboard or API) and every automatic ban is sent as
 `POST { id, event, time, data }` to the hooks whose `events` match (codes or
 prefixes, `*` for all). Headers: `X-Dasii-Event`, `X-Dasii-Delivery` (the
 id), `X-Dasii-Timestamp` and, when the secret `notifyWebhookSecret` is set,
-`X-Dasii-Signature: sha256=HMAC(secret, "<timestamp>.<body>")`. Failed
-deliveries are retried after 1 s, 10 s and 60 s; at most 1000 are queued.
-`GET /api/v1/webhooks` shows the last 50 results.
+`X-Dasii-Signature: sha256=HMAC(secret, "<timestamp>.<body>")`.
+`GET /api/v1/webhooks` shows the counters (`delivered`, `failed`,
+`dropped`, `retried`, `queued`) and the last 50 results.
+
+Delivery runs in the background and never delays the request or API call
+that raised the event. Retries:
+
+| Answer | Retried |
+| --- | --- |
+| 2xx | no, delivered |
+| network error, timeout (10 s), 5xx, 408, 429 | yes |
+| 3xx, other 4xx, internal address refused | no, final |
+
+- Up to 3 retries (4 tries in all) after 1 s, 10 s and 60 s, each with
+  ±20 % jitter so many hooks do not retry in step.
+- A `Retry-After` header (seconds or an HTTP date) replaces the scheduled
+  delay, capped at 2 minutes.
+- Every try sends the same body and the same `X-Dasii-Delivery` id; drop
+  duplicates by that id. `X-Dasii-Timestamp` and the signature are made
+  fresh for each try, so check the signature against the timestamp it
+  came with.
+- At most 1000 deliveries wait in memory (first tries and pending
+  retries); events beyond that are dropped and counted in `dropped`.
+  Pending retries are lost on restart.
+- A delivery that fails for good is logged as an error with the hook id,
+  event, delivery id, number of tries and the reason (HTTP status or error
+  code); the URL is not logged.
 
 ## SDK
 

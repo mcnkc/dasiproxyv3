@@ -277,7 +277,7 @@ paths:
   /api/v1/webhooks:
     get:
       summary: Outbound webhooks, counters and the last 50 deliveries
-      responses: { '200': { description: '{ hooks, queued, delivered, failed, dropped, recent }' } }
+      responses: { '200': { description: '{ hooks, queued, delivered, failed, dropped, retried, recent }' } }
   /api/v1/plugins:
     get:
       summary: Loaded plugins and their state
