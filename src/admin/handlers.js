@@ -26,6 +26,7 @@ const { HttpError, readBody } = require('./http');
 const { pageParams, searchParam, matches, pageOf } = require('./paging');
 const { parseQuery: parseAuditQuery, QUERY_KEYS: AUDIT_QUERY_KEYS } = require('./audit');
 const { UpdateError } = require('../update/manager');
+const { roleAtLeast } = require('../workspaces/registry');
 
 // Route options that decide where traffic goes: the platform owner's.
 // catchAll decides which host names reach the route, so it is the
@@ -425,7 +426,7 @@ function createHandlers(b, shared) {
                     .map(([host, r]) => [host, { balance: r.options.balance || 'round-robin', canary: r.canary ? { label: r.canary.upstream.label, percent: r.canary.percent, stickyBy: r.canary.stickyBy } : null, upstreams: b.balancer.snapshot(r) }])
             ),
         // Replace the upstream settings of a route.
-        'POST /api/v1/routes/upstreams': async ({ req, canEditUpstreams }) => {
+        'POST /api/v1/routes/upstreams': async ({ req, canEditUpstreams, role }) => {
             const body = await readBody(req);
             const current = b.vhosts.get(String(body.domain || '').toLowerCase());
             if (!current || current.maintenance) throw new HttpError(404, 'vhost.notFound', t('errors.domainNotFound'));
@@ -445,13 +446,16 @@ function createHandlers(b, shared) {
             b.vhosts.save();
             // Catch-all switched: the "*.<domain>" DNS record follows (only
             // records dasiiproxy made are ever deleted). Not awaited, like
-            // the records of a new route.
+            // the records of a new route. DNS writes are the owner's (like
+            // POST /api/v1/cloudflare/dns/sync): for an editor allowed to
+            // edit upstreams the DNS page shows the record missing, and the
+            // owner fixes it there.
             const was = current.options.catchAll === true;
             const now = options.catchAll === true;
-            if (was !== now) {
+            if (was !== now && roleAtLeast(role, 'owner')) {
                 dnsLook = null;
                 const cf = cfFor(r.host);
-                (now ? cf.ensureWildcard(r.host) : cf.deleteWildcard(r.host)).catch(() => {});
+                (now ? cf.ensureWildcard(r.host) : cf.deleteWildcard(r.host)).catch(() => {}).finally(() => (dnsLook = null));
             }
             return { success: true, vhosts: b.vhosts.toJSON() };
         },

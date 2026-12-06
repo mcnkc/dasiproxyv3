@@ -11,7 +11,11 @@
 //   ensureWildcard(domain) / deleteWildcard(domain)
 //                          the wildcard alone (catch-all turned on / off)
 // Ownership is the record comment, so a wildcard made by hand is never
-// changed or deleted.
+// changed or deleted. A name with any hand-made A, AAAA or CNAME record is
+// left alone entirely: adding the missing AAAA to a hand-made A would send
+// IPv6 visitors here while IPv4 ones go elsewhere. Calls for one name run
+// one after another (per zone and name), so turning catch-all off right
+// after a save cannot have the save's create land after the delete.
 // Every call resolves to a list of { type, action, status } and never
 // throws; action is created | updated | kept | foreign | deleted | failed.
 // Entries for the wildcard name carry wildcard: true.
@@ -23,6 +27,23 @@ const https = require('https');
 const COMMENT = 'Added via dasiiproxy';
 const RECORD_ID = /^[a-f0-9]{32}$/;
 const MAX_BODY = 1024 * 1024;
+
+// zone|name -> tail of that name's queue. Module-wide: workspaces build a
+// client per call (cloudflareFor), and the queue must cover all of them.
+const chains = new Map();
+function serial(key, fn) {
+    const prev = chains.get(key) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => {});
+    chains.set(key, tail);
+    tail.then(() => {
+        if (chains.get(key) === tail) chains.delete(key);
+    });
+    return run;
+}
+
+// A record dasiiproxy did not make (no comment of ours) among A, AAAA, CNAME.
+const handMade = (records) => records.some((r) => (r.type === 'A' || r.type === 'AAAA' || r.type === 'CNAME') && (r.type === 'CNAME' || r.comment !== COMMENT));
 
 function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudflare.com/client/v4', timeoutMs = 15000 }) {
     const base = new URL(baseUrl);
@@ -90,7 +111,10 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
 
     // Creates or updates the records of one DNS name (a route's host or its
     // "*." wildcard): A to serverPublicIp (+ AAAA to serverPublicIpv6), proxied.
-    async function ensureName(c, name) {
+    const ensureName = (c, name) => serial(`${c.cfZoneId}|${name}`, () => ensureNameNow(c, name));
+    const deleteName = (c, name) => serial(`${c.cfZoneId}|${name}`, () => deleteNameNow(c, name));
+
+    async function ensureNameNow(c, name) {
         const out = [];
         try {
             const found = await list(c, name);
@@ -98,10 +122,10 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
                 log.error('[CLOUDFLARE ERROR] list failed:', found.error);
                 return [{ type: '*', action: 'failed', status: found.error }];
             }
-            const cname = found.records.some((r) => r.type === 'CNAME');
+            const foreign = handMade(found.records);
             for (const [type, content] of wantedOf(c)) {
                 const existing = found.records.find((r) => r.type === type);
-                if (cname || (existing && existing.comment !== COMMENT)) {
+                if (foreign) {
                     out.push({ type, action: 'foreign', status: 200 }); // hand-made: leave it
                 } else if (existing && existing.content === content) {
                     out.push({ type, action: 'kept', status: 200 });
@@ -125,7 +149,7 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
     }
 
     // Deletes the records of one DNS name that dasiiproxy created.
-    async function deleteName(c, name) {
+    async function deleteNameNow(c, name) {
         const out = [];
         try {
             const found = await list(c, name);
@@ -217,11 +241,11 @@ function createCloudflareClient({ getConfig, log, baseUrl = 'https://api.cloudfl
         const found = await list(c, name);
         if (found.error) return { state: 'failed', status: found.error, records: [] };
         const records = [];
-        const cname = found.records.find((r) => r.type === 'CNAME');
+        const foreign = handMade(found.records);
         for (const [type, content] of wantedOf(c)) {
             const e = found.records.find((r) => r.type === type);
             let state = 'ok';
-            if (cname || (e && e.comment !== COMMENT)) state = 'foreign';
+            if (foreign) state = 'foreign';
             else if (!e) state = 'missing';
             else if (e.content !== content) state = 'differs';
             else if (e.proxied === false) state = 'proxiedOff';

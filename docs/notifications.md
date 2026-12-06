@@ -94,3 +94,18 @@ is dasiiproxy's only if it carries the dasiiproxy comment: a wildcard made by
 hand is reported as `foreign` and never changed or deleted. The status of a
 catch-all route has `wildcard: { name, state, records }`; the route's own
 `state` stays the state of its own records.
+
+- Created or deleted from the dashboard and API switches (Domainler dialog,
+  `POST /api/v1/routes/upstreams`), route save, Fix and route removal; a
+  config-as-code apply does not touch DNS (use Fix afterwards).
+- Only the workspace owner (or the platform owner) writes DNS this way, as
+  with Fix. An editor allowed to edit upstreams can switch catch-all; the
+  wildcard then shows as `missing` until the owner fixes it.
+- A name with any hand-made A, AAAA or CNAME record is left alone entirely
+  (every wanted type reports `foreign`): adding the missing AAAA next to a
+  hand-made A would split IPv4 and IPv6 visitors.
+- On a route that is itself a subdomain (`app.example.com`) the wildcard
+  `*.app.example.com` is outside Cloudflare's free Universal SSL
+  certificate (the zone apex and `*.example.com` only): visitors get a TLS
+  error unless the zone has Advanced Certificate Manager or Total TLS. The
+  dialog warns about it.

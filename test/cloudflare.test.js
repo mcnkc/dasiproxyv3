@@ -304,3 +304,48 @@ test('API: switching catch-all creates and removes the wildcard; route removal c
         await cf.close();
     }
 });
+
+test('a hand-made A record keeps dasiiproxy off the whole name, also with IPv6 configured', async () => {
+    const cf = await mockCloudflare();
+    cf.records.push({ id: id(910), type: 'A', name: '*.v6.test', content: '198.51.100.7', proxied: false, comment: 'by hand' });
+    cf.records.push({ id: id(911), type: 'A', name: 'hand.test', content: '198.51.100.8', proxied: true });
+    const client = createCloudflareClient({ getConfig: () => config({ serverPublicIpv6: '2001:db8::10' }), log, baseUrl: cf.baseUrl });
+    try {
+        assert.deepEqual((await client.ensureWildcard('v6.test')).map((r) => `${r.type}:${r.action}`), ['A:foreign', 'AAAA:foreign']);
+        assert.deepEqual((await client.ensureRecords('hand.test')).map((r) => `${r.type}:${r.action}`), ['A:foreign', 'AAAA:foreign']);
+        const st = await client.dnsStatus('v6.test', { catchAll: true });
+        assert.equal(st.wildcard.state, 'foreign');
+        assert.equal(cf.records.filter((r) => r.type === 'AAAA').length, 0, 'an AAAA was added next to a hand-made A');
+    } finally {
+        await cf.close();
+    }
+});
+
+test('calls for one name run in order: a delete issued right after an ensure wins', async () => {
+    // A slow list makes the ensure's create land late if the two overlapped.
+    let slow = true;
+    const cf = await mockCloudflare();
+    const realBase = cf.baseUrl;
+    const proxy = http.createServer((req, res) => {
+        const go = () => {
+            const up = http.request(realBase.replace('/client/v4', '') + req.url, { method: req.method, headers: req.headers }, (r) => {
+                res.writeHead(r.statusCode, r.headers);
+                r.pipe(res);
+            });
+            req.pipe(up);
+        };
+        if (slow && req.method === 'GET') {
+            slow = false;
+            setTimeout(go, 150);
+        } else go();
+    });
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const client = createCloudflareClient({ getConfig: () => config(), log, baseUrl: `http://127.0.0.1:${proxy.address().port}/client/v4` });
+    try {
+        await Promise.all([client.ensureWildcard('race.test'), client.deleteWildcard('race.test')]);
+        assert.equal(cf.records.filter((r) => r.name === '*.race.test').length, 0);
+    } finally {
+        await new Promise((r) => proxy.close(r));
+        await cf.close();
+    }
+});

@@ -223,6 +223,20 @@ test('Cloudflare: every call uses the credentials of the workspace that owns the
     assert.equal((await admin(ctx, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: null })).status, 200);
     for (let i = 0; i < 100 && !cf.calls.some((c) => c.method === 'DELETE'); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(cf.calls.some((c) => c.method === 'DELETE') && cf.calls.every((c) => c.token === TOKEN.A && c.zone === ZONE.A), JSON.stringify(cf.calls));
+    // An editor allowed to edit upstreams may switch catch-all, but DNS
+    // writes stay the owner's (like POST /cloudflare/dns/sync): no call.
+    const wsCfg = ctx.app.settings.get().workspaces || {};
+    ctx.app.settings.update({ workspaces: { ...wsCfg, usersMayEditUpstreams: true } });
+    try {
+        cf.calls.length = 0;
+        assert.equal((await call(A.editor, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: true })).status, 200);
+        await new Promise((r) => setTimeout(r, 150));
+        assert.equal(cf.calls.length, 0, JSON.stringify(cf.calls));
+        assert.equal((await admin(ctx, 'POST', `${A.base}/routes/upstreams`, { domain: 'a.test', catchAll: null })).status, 200);
+        await new Promise((r) => setTimeout(r, 150));
+    } finally {
+        ctx.app.settings.update({ workspaces: wsCfg });
+    }
     // Ban sync status and plan read the workspace's own bans with its own zone; dry run stays the default.
     assert.equal(B.rt.settings.get().cloudflareBanSync.mode, 'dry-run');
 });

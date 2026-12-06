@@ -1158,7 +1158,13 @@
         const catchHint = h('small');
         const catchNode = h('label', { class: 'toggle' }, [h('span', { class: 'toggle__text' }, [h('strong', { text: t('ui.domains.catchAll') }), catchHint]), catchAll, h('span', { class: 'toggle__track', attrs: { 'aria-hidden': 'true' } })]);
         const sync = () => {
-            catchHint.textContent = t('ui.domains.catchAllHint', { domain: domain.value.trim() || 'ornek.com' });
+            const name = domain.value.trim() || 'ornek.com';
+            // Deeper than a registrable domain (a guess: three labels or more,
+            // two for a two-letter TLD like .com.tr counts too): the wildcard
+            // is outside Cloudflare's free edge certificate.
+            const labels = name.split('.');
+            const deep = labels.length > 3 || (labels.length === 3 && !(labels[2].length === 2 && labels[1].length <= 3));
+            catchHint.textContent = deep ? `${t('ui.domains.catchAllHint', { domain: name })} ${t('ui.domains.catchAllDeep', { domain: name })}` : t('ui.domains.catchAllHint', { domain: name });
             // A maintenance route has no target for subdomains to share.
             catchAll.disabled = maint.box.checked;
             if (maint.box.checked) catchAll.checked = false;
