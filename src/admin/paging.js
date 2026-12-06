@@ -33,8 +33,8 @@ function pageParams(url, defaultSize = 25) {
 }
 
 // Text folded for searching, the same on every page: lower case, and the
-// Turkish dotless and dotted i both as "i", so "ip" finds "IP" and "İzmir"
-// and "ismail" finds "Ismail" (tr-TR lower-casing turns I into ı).
+// Turkish dotless and dotted i both as "i", so "ip" finds "IP" and a capital
+// dotted I (U+0130) finds "i" (tr-TR lower-casing turns I into the dotless i).
 const fold = (s) => String(s).toLowerCase().replace(/\u0131/g, 'i').replace(/\u0307/g, '');
 
 // The folded ?search text ('' when absent), at most 200 characters.

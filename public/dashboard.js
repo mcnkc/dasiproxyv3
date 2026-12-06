@@ -1911,7 +1911,7 @@
 
     // ------------------------------------------------------ server pager
     // Prev / next, "Sayfa x / y" and rows per page for a list the server
-    // pages (?page=&pageSize=): Yasaklar, Kayıtlar and the audit log. The
+    // pages (?page=&pageSize=): the bans, the logs and the audit log. The
     // rows-per-page choice is kept in this browser under `storageKey`.
     // Tables of entries offer PAGE_SIZES; the log views, whose lines are
     // short and many, larger pages.
@@ -2794,7 +2794,7 @@
             ])
         );
         const box = h('div', {}, [skeleton(6)]);
-        // The same pager as Yasaklar and Kayıtlar; the server clamps a page
+        // The same pager as the bans and the logs; the server clamps a page
         // past the end, so one request is always enough.
         const pager = serverPager({ storageKey: 'auditPageSize', sizes: PAGE_SIZES, fallback: 10, onChange: () => load() });
         root.append(box, pager.el);
