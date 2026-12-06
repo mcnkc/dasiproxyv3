@@ -369,6 +369,14 @@ test('review fixes: full-size round trip, unsafe replace, wide ranges, loopback,
         assert.equal(stdin.status, 0, stdin.stderr);
         fs.writeFileSync(file, Buffer.from('\ufefftarget\n', 'utf16le'));
         assert.match(runCli(dir, ['bans', 'import', file]).stderr, /UTF-16/);
+        // Larger than the cap: refused from the bytes read, nothing imported.
+        fs.writeFileSync(file, 'target\n' + '192.0.2.1\n'.repeat(Math.ceil(transfer.MAX_IMPORT_BYTES / 10) + 1));
+        const big = runCli(dir, ['bans', 'import', file]);
+        assert.equal(big.status, 1);
+        assert.match(big.stderr + big.stdout, /MiB/);
+        // Exactly at the cap still reads (the size check is not off by one).
+        fs.writeFileSync(file, 'target\n192.0.2.91\n'.padEnd(transfer.MAX_IMPORT_BYTES, ' '));
+        assert.doesNotMatch(runCli(dir, ['bans', 'import', file, '--dry-run']).stderr, /MiB/);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -160,14 +160,28 @@ function bansExport(dataDir, { format = 'json', workspace } = {}) {
     return { text: format === 'csv' ? transfer.exportCsv(list, { now }) : transfer.exportJson(list, { now }), count: list.filter((e) => e.expiresAt === null || e.expiresAt > now).length };
 }
 
+// Reads at most max bytes of a file through one descriptor (no stat, then
+// open: the file could change in between). null when it is larger.
+function readCapped(file, max) {
+    const fd = fs.openSync(file, 'r');
+    try {
+        const buf = Buffer.alloc(max + 1);
+        let n = 0;
+        for (let r; n < buf.length && (r = fs.readSync(fd, buf, n, buf.length - n, null)) > 0; ) n += r;
+        return n > max ? null : buf.subarray(0, n);
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
 // file: a path, or { text } (stdin). force: apply a replace the plan marks
 // unsafe (see planImport); without it that throws replaceUnsafe.
 async function bansImport(dataDir, file, { format, mode = 'merge', dryRun = false, force = false, workspace } = {}) {
     const sc = scope(dataDir, workspace);
     let text;
     if (typeof file === 'string') {
-        if (fs.statSync(file).size > transfer.MAX_IMPORT_BYTES) throw new transfer.TransferError('ban.import.tooLarge', 413);
-        text = fs.readFileSync(file);
+        text = readCapped(file, transfer.MAX_IMPORT_BYTES);
+        if (!text) throw new transfer.TransferError('ban.import.tooLarge', 413);
     } else text = Buffer.from(file.text, 'utf8');
     // Spreadsheet "Unicode text" exports are UTF-16: say so instead of a confusing header error.
     if (text.length >= 2 && ((text[0] === 0xff && text[1] === 0xfe) || (text[0] === 0xfe && text[1] === 0xff))) throw new transfer.TransferError('ban.import.encoding');
