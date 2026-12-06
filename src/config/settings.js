@@ -339,7 +339,8 @@ const WRITABLE = {
         if (v !== 'json' && v !== 'sqlite') throw new ValidationError(field);
         return v;
     },
-    // HTTPS listener (src/tls/manager.js); read at startup except certificates.
+    // HTTPS listener (src/tls/manager.js); read at startup except certificates
+    // and expiryAlertDays (src/tls/expiry.js).
     https: (field, v) => {
         if (!v || typeof v !== 'object' || Array.isArray(v)) throw new ValidationError(field);
         const out = {};
@@ -358,6 +359,10 @@ const WRITABLE = {
             } else if (k === 'defaultCert') {
                 if (typeof x !== 'string' || (x !== '' && !/^[a-z0-9_][a-z0-9_.-]{0,250}$/.test(x))) throw new ValidationError(`${field}.defaultCert`);
                 out.defaultCert = x;
+            } else if (k === 'expiryAlertDays') {
+                // Certificate expiry alert thresholds (days left); [] turns them off.
+                if (!Array.isArray(x) || x.length > 10 || !x.every((d) => Number.isInteger(d) && d >= 1 && d <= 365)) throw new ValidationError(`${field}.expiryAlertDays`);
+                out.expiryAlertDays = [...new Set(x)].sort((a, b) => b - a);
             } else throw new ValidationError(`${field}.${k}`);
         }
         return out;

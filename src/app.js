@@ -26,6 +26,7 @@ const { createPluginHost } = require('./plugins/loader');
 const { createStatusPage } = require('./status/page');
 const { createStorage } = require('./storage');
 const { createNotifier } = require('./integrations/notifier');
+const { createExpiryAlerts } = require('./tls/expiry');
 const { createCloudflareClient } = require('./integrations/cloudflare');
 const { createRuleStore } = require('./rules/store');
 const { createThreatScore } = require('./security/score');
@@ -196,6 +197,18 @@ function createApp(options = {}) {
     // Followers stay silent: health and attack events are also seen by the
     // leader, so one alert goes out per cluster.
     const notifier = follower ? { notify() {}, tick() {}, test: () => ({ ok: false, code: 'notify.notConfigured' }), status: () => null } : createNotifier({ getConfig: cfg, log, timeZone: () => cfg().timezone, ...(options.notifierPost ? { post: options.notifierPost } : {}) });
+    // Certificate expiry alerts (manual and ACME certificates); only the
+    // leader checks, so one alert goes out per cluster.
+    const certAlerts = follower
+        ? null
+        : createExpiryAlerts({ file: path.join(dataDir, 'cert-alerts.json'), listCerts: () => tlsManager.store.list(), notify: (...a) => notifier.notify(...a), getDays: () => tlsManager.httpsSettings().expiryAlertDays, log });
+    function checkCertExpiry() {
+        try {
+            certAlerts.check();
+        } catch (e) {
+            log.error('[TLS] expiry check failed:', e.message);
+        }
+    }
     {
         const timer = setInterval(() => {
             notifier.tick();
@@ -1395,14 +1408,17 @@ function createApp(options = {}) {
             }
         }
         if (!follower) {
-            const renew = setInterval(() => {
-                tlsManager.renewTick();
-                // Certificates that ACME does not renew: warn two weeks ahead.
-                for (const c of tlsManager.store.list()) if (!c.expired && c.daysLeft < 14) notifier.notify('certs.expiring', c.name, { daysLeft: c.daysLeft });
-            }, 12 * 60 * 60 * 1000);
+            const renew = setInterval(() => tlsManager.renewTick(), 12 * 60 * 60 * 1000);
             renew.unref();
             timers.push(renew);
-            setTimeout(() => tlsManager.renewTick(), 30000).unref();
+            // Hourly, so a threshold is reported within the hour it is crossed.
+            const expiry = setInterval(checkCertExpiry, 60 * 60 * 1000);
+            expiry.unref();
+            timers.push(expiry);
+            setTimeout(() => {
+                tlsManager.renewTick();
+                checkCertExpiry();
+            }, 30000).unref();
         }
         if (options.healthChecks !== false) health.start();
         if (updater && options.updateChecks !== false) updater.start();
@@ -1476,7 +1492,7 @@ function createApp(options = {}) {
         defaultMetrics.close();
     }
 
-    return { proxyServer, dashboardServer, tls: tlsManager, start, close, reload, attackTick, attack, log, ipResolver, settings, auth, registry, accounts, repo, workspaces, pipeline, getConfig: cfg };
+    return { proxyServer, dashboardServer, tls: tlsManager, certAlerts, start, close, reload, attackTick, attack, log, ipResolver, settings, auth, registry, accounts, repo, workspaces, pipeline, getConfig: cfg };
 }
 
 module.exports = { createApp };

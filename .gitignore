@@ -148,6 +148,7 @@ vite.config.ts.timestamp-*
 /secrets.json
 /data/
 /cloudflare-ips.json
+/cert-alerts.json
 /config.json
 /vhosts.json
 /blacklist.json

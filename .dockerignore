@@ -17,3 +17,4 @@ dpsessions.json
 visit_stats.json
 priority_sites.json
 cloudflare-ips.json
+cert-alerts.json

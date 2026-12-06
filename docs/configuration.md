@@ -23,6 +23,7 @@ with types and ranges. Unknown keys are rejected.
 | `stats.json` | 0600 | Hourly traffic history (30 days). |
 | `audit.log` | 0600 | Admin actions, JSON lines; rotates to `audit.log.1` at 10 MB. |
 | `cloudflare-ips.json` | | Last fetched Cloudflare ranges (refreshed daily). |
+| `cert-alerts.json` | 0600 | Certificate expiry alerts already sent: `{ "<cert name>": { "fp", "level" } }`. Safe to delete (alerts for the current level are sent again). See [https.md](https.md). |
 | `logs/access-YYYY-MM-DD.log` | 0640 | Access log of allowed requests. |
 | `backups/` | 0600 | `dasiiproxy backup`, and automatic copies before restore and migrate. |
 
@@ -56,7 +57,7 @@ with types and ranges. Unknown keys are rejected.
 | `honeypotPaths` | path[] | built-in list | Replace the honeypot path list. |
 | `botPolicy` | object | `{}` | `{ "ai-training" \| "ai-search" \| "seo-tools" \| "search-engines": "allow" \| "block" }`. |
 | `blockAIBots` | bool | `false` | v2 switch: blocks both AI categories unless `botPolicy` says otherwise. |
-| `https` | object | `{ enabled: false }` | HTTPS listener: `enabled`, `port` (443), `host` (`0.0.0.0`), `minVersion` (`TLSv1.2` or `TLSv1.3`), `defaultCert` (certificate name), `originPull` (mTLS with the stored CA). Read at startup. See [https.md](https.md). |
+| `https` | object | `{ enabled: false }` | HTTPS listener: `enabled`, `port` (443), `host` (`0.0.0.0`), `minVersion` (`TLSv1.2` or `TLSv1.3`), `defaultCert` (certificate name), `originPull` (mTLS with the stored CA), `expiryAlertDays` (`[14, 7, 1]`: certificate expiry alert thresholds in days, at most 10 values 1-365; `[]` turns the alerts off). Read at startup except `expiryAlertDays`. See [https.md](https.md). |
 | `acme` | object | `{ enabled: false }` | ACME HTTP-01: `enabled`, `directoryUrl` (https, Let's Encrypt production), `email`, `domains` (no wildcards, at most 50), `renewDays` (30). See [https.md](https.md). |
 | `storage` | `json` or `sqlite` | `json` | Backend for sessions and statistics (read at startup); `sqlite` needs `node:sqlite`, else JSON is used. Switch with `dasiiproxy migrate-storage --to sqlite`. |
 | `workers` | 1-64 | `1` | Worker processes (read at startup; restart to change). See [workers.md](workers.md). |

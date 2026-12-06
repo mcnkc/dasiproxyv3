@@ -30,6 +30,7 @@ const SEVERITY = {
     'upstream.down': 'critical',
     'attack.started': 'critical',
     'attack.escalated': 'critical',
+    'certs.expired': 'critical',
     'attack.elevated': 'warning',
     'cloudflare.drift': 'warning',
     'certs.expiring': 'warning',

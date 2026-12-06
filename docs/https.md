@@ -27,6 +27,34 @@ dropping files into the directory works too (reloaded within a second).
 form. The list marks it "Cloudflare Origin". Creating one through the API
 is not implemented (it needs an Origin CA key).
 
+## Expiry alerts
+
+Every stored certificate (imported, dropped into `certs/` or issued by
+ACME) is checked hourly, and 30 seconds after start. When one has at most
+as many days left as a threshold in `https.expiryAlertDays` (default
+`[14, 7, 1]`) a `certs.expiring` notification (warning) goes out; when it
+has expired, `certs.expired` (critical). The message names the
+certificate, the names it covers, the days left and the end date.
+
+```json
+{ "https": { "expiryAlertDays": [30, 14, 7, 1] } }
+```
+
+- Each threshold fires once per certificate. A certificate first seen
+  with 5 days left gets only the 7-day alert, not the 14-day one.
+- The levels already sent are kept in `<data dir>/cert-alerts.json`
+  (certificate name, fingerprint, level), so a restart does not repeat
+  them. A replaced or renewed certificate (new fingerprint) starts over; a
+  removed one is forgotten.
+- An alert that no channel took (no channel configured, filtered out,
+  notifier cooldown) is tried again at the next check.
+- `[]` turns the alerts off. The setting takes effect without a restart.
+- ACME certificates are normally renewed `acme.renewDays` (30) days ahead,
+  so an alert for one means renewal keeps failing.
+- Certificates are platform-wide, so the alerts use the platform's
+  notification channels, not a workspace's. In cluster mode only the
+  leader checks. See [notifications.md](notifications.md) for routing.
+
 ## Authenticated Origin Pulls (mTLS)
 
 With `https.originPull: true` only TLS clients presenting a certificate

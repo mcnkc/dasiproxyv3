@@ -5,7 +5,7 @@
 // Authenticated Origin Pulls (mTLS) and ACME HTTP-01 issuance/renewal.
 //
 // Settings (all off by default):
-//   https: { enabled, port, host, minVersion, defaultCert, originPull }
+//   https: { enabled, port, host, minVersion, defaultCert, originPull, expiryAlertDays }
 //   acme:  { enabled, directoryUrl, email, domains, renewDays }
 
 const crypto = require('crypto');
@@ -16,7 +16,7 @@ const { createAcmeClient } = require('./acme');
 const { selfSigned } = require('./der');
 const { writeFileAtomicSync } = require('../util/atomic-write');
 
-const HTTPS_DEFAULTS = { enabled: false, port: 443, host: '0.0.0.0', minVersion: 'TLSv1.2', defaultCert: '', originPull: false };
+const HTTPS_DEFAULTS = { enabled: false, port: 443, host: '0.0.0.0', minVersion: 'TLSv1.2', defaultCert: '', originPull: false, expiryAlertDays: [14, 7, 1] };
 const ACME_DEFAULTS = { enabled: false, directoryUrl: 'https://acme-v02.api.letsencrypt.org/directory', email: '', domains: [], renewDays: 30 };
 const ORIGIN_PULL_CA = 'origin-pull-ca.pem';
 const ACME_ACCOUNT_KEY = 'acme-account.key';

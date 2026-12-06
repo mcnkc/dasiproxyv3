@@ -35,7 +35,7 @@ Events and severity:
 
 | Event | Severity |
 | --- | --- |
-| `upstream.down`, `attack.started`, `attack.escalated` | critical |
+| `upstream.down`, `attack.started`, `attack.escalated`, `certs.expired` | critical |
 | `attack.elevated`, `cloudflare.drift`, `certs.expiring` | warning |
 | `upstream.up`, `attack.ended` | info (sent only after their opener) |
 
@@ -50,6 +50,10 @@ Rules shared by all channels:
 - "Test gönder" (Entegrasyonlar) or `POST /api/v1/notify/test { channel }`
   sends a test message to one channel, ignoring the routing.
 - In cluster mode only the leader sends alerts.
+
+`certs.expiring` and `certs.expired` fire once per certificate and
+threshold (`https.expiryAlertDays`, default 14, 7 and 1 days left), not
+once per cooldown; see "Expiry alerts" in [https.md](https.md).
 
 ## Cloudflare ban sync
 

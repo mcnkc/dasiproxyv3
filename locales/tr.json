@@ -185,7 +185,11 @@
             },
             "certs_expiring": {
                 "title": "Sertifika süresi doluyor",
-                "body": "{{domain}} sertifikasının süresi yakında doluyor."
+                "body": "{{domain}} sertifikasının süresi yakında doluyor. Yenilenmezse HTTPS ziyaretçileri hata görecek."
+            },
+            "certs_expired": {
+                "title": "Sertifikanın süresi doldu",
+                "body": "{{domain}} sertifikasının süresi doldu. Bu sertifika artık kullanılmıyor; yenisini ekleyin ya da ACME ile yeniden alın."
             }
         },
         "fields": {
@@ -196,6 +200,8 @@
             "create": "Eklenecek",
             "delete": "Silinecek",
             "daysLeft": "Kalan gün",
+            "names": "Alan adları",
+            "validTo": "Bitiş tarihi",
             "actor": "Erişen",
             "resource": "Erişilen kaynak",
             "filter": "Süzgeç"
