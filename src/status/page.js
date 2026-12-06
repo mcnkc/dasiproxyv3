@@ -11,7 +11,7 @@
 // Uptime is sampled once a minute into 5-minute buckets kept for 7 days in
 // memory (it starts over after a restart).
 
-const { t } = require('../i18n');
+const { t, getLocale } = require('../i18n');
 
 const BUCKET_MS = 5 * 60 * 1000;
 const BUCKETS = (7 * 24 * 60 * 60 * 1000) / BUCKET_MS; // 2016
@@ -89,7 +89,7 @@ function createStatusPage({ getConfig, stateOf, attackActive = () => false, norm
         const rows = snap.routes
             .map((r) => `<li class="row"><span class="name">${esc(r.name)}</span><span class="state ${esc(r.state)}">${esc(t(`status.states.${r.state}`))}</span>${s.showUptime ? `<span class="up">${esc(t('status.uptime24h'))}: ${esc(pct(r.uptime24h))} · ${esc(t('status.uptime7d'))}: ${esc(pct(r.uptime7d))}</span>` : ''}</li>`)
             .join('');
-        return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60"><title>${esc(title)}</title><style>
+        return `<!doctype html><html lang="${getLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60"><title>${esc(title)}</title><style>
 :root{color-scheme:light dark;--bg:#f6f7f9;--fg:#16181d;--muted:#5f6670;--card:#fff;--ok:#2f9e6a;--warn:#c98a1a;--bad:#d1453b;--line:#e3e6ea}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--fg:#e8eaee;--muted:#9aa1ab;--card:#171a20;--line:#262a32}}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}

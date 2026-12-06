@@ -14,7 +14,7 @@ const http = require('http');
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const { t } = require('../i18n');
+const { t, dictionary, LOCALES, DEFAULT_LOCALE } = require('../i18n');
 const { canonicalIp } = require('../security/ip');
 const { safeEqual } = require('../sessions/api');
 const { RuleError } = require('../rules/schema');
@@ -64,6 +64,9 @@ const STATIC_FILES = {
     '/assets/rules-form.js': { file: 'public/rules-form.js', type: 'text/javascript; charset=utf-8' },
     '/assets/password-gen.js': { file: 'public/password-gen.js', type: 'text/javascript; charset=utf-8' },
     '/assets/tr.json': { file: 'locales/tr.json', type: 'application/json; charset=utf-8' },
+    '/assets/en.json': { file: 'locales/en.json', type: 'application/json; charset=utf-8' },
+    // The dictionary of the configured language (what the dashboard loads).
+    '/assets/locale.json': { locale: true, type: 'application/json; charset=utf-8' },
     '/assets/icon.svg': { file: 'public/icon.svg', type: 'image/svg+xml' },
 };
 
@@ -200,14 +203,28 @@ function createDashboardServer(deps) {
         return send(res, 500, { error: 'Internal error', code: 'internal' });
     }
 
+    // The dashboard language (`language` setting, validated against LOCALES).
+    const uiLanguage = () => (LOCALES.includes(cfg().language) ? cfg().language : DEFAULT_LOCALE);
+
     function serveStatic(req, res, entry) {
+        // The strings of the configured language, Turkish filling any gap.
+        if (entry.locale) {
+            const lang = uiLanguage();
+            res.writeHead(200, { 'Content-Type': entry.type, 'Cache-Control': 'no-store', 'Content-Language': lang });
+            return res.end(req.method === 'HEAD' ? undefined : JSON.stringify(dictionary(lang)));
+        }
         fs.readFile(path.join(assetsDir, entry.file), (err, content) => {
             if (err) {
                 res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
                 return res.end('not found');
             }
             const headers = { 'Content-Type': entry.type, 'Cache-Control': 'no-store' };
-            if (entry.type.startsWith('text/html')) headers['Content-Security-Policy'] = CSP;
+            if (entry.type.startsWith('text/html')) {
+                headers['Content-Security-Policy'] = CSP;
+                const lang = uiLanguage();
+                headers['Content-Language'] = lang;
+                content = content.toString('utf8').replace(/<html lang="[a-z-]*"/i, `<html lang="${lang}"`);
+            }
             res.writeHead(200, headers);
             res.end(req.method === 'HEAD' ? undefined : content);
         });

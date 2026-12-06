@@ -43,6 +43,7 @@ with types and ranges. Unknown keys are rejected.
 | `dashboardCookieSecure` | `auto`/bool | `auto` | `Secure` cookie flag; `auto` sets it for HTTPS requests. |
 | `metricsAllowLoopback` | bool | `true` | `/metrics` without a token for direct local scrapers. |
 | `timezone` | IANA zone | `Europe/Istanbul` | Time zone for dates in the dashboard and alerts. |
+| `language` | `tr`/`en` | `tr` | Language of the dashboard, CLI output, notifications, API error messages, the status page and the short rule block messages (`locales/<language>.json`; a string missing in English falls back to Turkish). Set in Ayarlar / Settings, Appearance; platform-wide, not per user. |
 
 ### Abuse protection
 

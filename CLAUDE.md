@@ -5,8 +5,10 @@ Self-hosted reverse proxy and traffic protection for sites behind Cloudflare. No
 ## Rules
 
 - **Language:** code, comments, docs and commits are English. Everything a
-  user sees (dashboard, CLI output, notifications, API errors) is Turkish and
-  lives in `locales/tr.json`, looked up with `t('section.key')`.
+  user sees (dashboard, CLI output, notifications, API errors) lives in
+  `locales/tr.json` (Turkish, the reference) and `locales/en.json`, looked up
+  with `t('section.key')`; a new key goes into both files (test/i18n.test.js
+  checks keys and placeholders match). The `language` setting picks one.
   Exception: visitor-facing error pages are English, hard-coded in
   `scripts/build-error-pages.js` (regenerates `staticPages/*.html`).
 - **Zero npm dependencies**, runtime and dev. Use Node built-ins only.

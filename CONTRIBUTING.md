@@ -17,8 +17,10 @@ that way. A new dependency needs a one-line justification in the pull request.
 - Every fix or feature comes with a test (`node:test`, see `test/helpers.js`
   for a fake upstream and an app started on random ports).
 - Code, comments, commits and docs are English. Everything a user sees
-  (dashboard, CLI output, notifications, API errors) is Turkish and lives in
-  `locales/tr.json`; look it up with `t('section.key')`. `npm run lint` fails
+  (dashboard, CLI output, notifications, API errors) lives in
+  `locales/tr.json` (Turkish, the reference) and `locales/en.json`; look it
+  up with `t('section.key')`. Add a new key to both files with the same
+  `{{placeholders}}`; `test/i18n.test.js` fails otherwise. `npm run lint` fails
   on Turkish text in code and on literal CLI or API error strings.
   Exception: the visitor-facing error pages (`staticPages/*.html`) are
   English; their text is hard-coded in `scripts/build-error-pages.js`, which

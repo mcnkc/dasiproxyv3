@@ -1,7 +1,7 @@
 'use strict';
 
 // Notification center. Events have stable English codes; message text is
-// Turkish from locales/tr.json (notify.events.*).
+// in the configured language from locales/ (notify.events.*).
 //
 // Channels (settings `notifications.channels`):
 //   discord   webhook URL from the secret discordWebhook
@@ -22,7 +22,7 @@
 
 const crypto = require('crypto');
 const https = require('https');
-const { t } = require('../i18n');
+const { t, intlTag } = require('../i18n');
 const { safeLookup, urlAllowed, guardSocket } = require('../util/safe-lookup');
 
 const RESOLVES = { 'upstream.up': 'upstream.down', 'attack.ended': 'attack.started' };
@@ -93,7 +93,7 @@ function createNotifier({ getConfig, log, now = () => Date.now(), post = default
 
     function format(ms) {
         try {
-            return new Intl.DateTimeFormat('tr-TR', { timeZone: timeZone(), dateStyle: 'short', timeStyle: 'medium' }).format(new Date(ms));
+            return new Intl.DateTimeFormat(intlTag(), { timeZone: timeZone(), dateStyle: 'short', timeStyle: 'medium' }).format(new Date(ms));
         } catch {
             return new Date(ms).toISOString();
         }

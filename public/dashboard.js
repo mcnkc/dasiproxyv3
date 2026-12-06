@@ -2,7 +2,7 @@
 
 // dasiiproxy dashboard (Nightgauge design). Plain browser JavaScript, no
 // build step. Rules this file keeps:
-//   - every user-visible string comes from locales/tr.json through t();
+//   - every user-visible string comes from locales/<language>.json through t();
 //   - DOM is built with createElement/textContent only (no HTML strings),
 //     so data values (IPs, user agents, paths) can never become markup;
 //   - all numbers shown come from the API; lists have loading, empty and
@@ -12,7 +12,13 @@
 
 (() => {
     // ---------------------------------------------------------------- i18n
+    // The server sends the dictionary of the configured language (the
+    // `language` setting) with Turkish filling any gap, and names the
+    // language in Content-Language.
     let dict = {};
+    let lang = 'tr';
+    const LANGUAGES = { tr: 'tr-TR', en: 'en-GB' };
+    const intl = () => LANGUAGES[lang] || LANGUAGES.tr;
     function lookup(key) {
         return key.split('.').reduce((node, k) => (node && typeof node === 'object' ? node[k] : undefined), dict);
     }
@@ -45,19 +51,19 @@
         events: null,
     };
     const num = (n, digits = 0) =>
-        Number.isFinite(n) ? new Intl.NumberFormat('tr-TR', { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n) : t('ui.common.none');
-    const pct = (ratio) => (Number.isFinite(ratio) ? new Intl.NumberFormat('tr-TR', { style: 'percent', maximumFractionDigits: 1 }).format(ratio) : t('ui.common.none'));
+        Number.isFinite(n) ? new Intl.NumberFormat(intl(), { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n) : t('ui.common.none');
+    const pct = (ratio) => (Number.isFinite(ratio) ? new Intl.NumberFormat(intl(), { style: 'percent', maximumFractionDigits: 1 }).format(ratio) : t('ui.common.none'));
     function when(ms) {
         if (!ms) return t('ui.common.none');
         try {
-            return new Intl.DateTimeFormat('tr-TR', { timeZone: state.tz, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(ms));
+            return new Intl.DateTimeFormat(intl(), { timeZone: state.tz, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(ms));
         } catch {
             return new Date(ms).toISOString();
         }
     }
     function clock(ms) {
         try {
-            return new Intl.DateTimeFormat('tr-TR', { timeZone: state.tz, timeStyle: 'medium' }).format(new Date(ms));
+            return new Intl.DateTimeFormat(intl(), { timeZone: state.tz, timeStyle: 'medium' }).format(new Date(ms));
         } catch {
             return new Date(ms).toISOString().slice(11, 19);
         }
@@ -2638,6 +2644,18 @@
             }
         });
 
+        // The language is the platform's; every string is drawn again by a reload.
+        const language = select(Object.keys(LANGUAGES).map((l) => [l, t(`ui.settings.languages.${l}`)]), lang);
+        language.addEventListener('change', async () => {
+            try {
+                await saveConfig({ language: language.value });
+                location.reload();
+            } catch (e) {
+                language.value = lang;
+                fail(e);
+            }
+        });
+
         const retention = input({ type: 'number', min: 0, value: c.accessLogRetentionDays });
         const retForm = h('form', { attrs: { novalidate: true } }, [
             h('div', { class: 'form-grid' }, [field('ui.settings.retention', retention, 'ui.settings.retentionHint'), h('div', { class: 'form-actions' }, [h('button', { class: 'btn btn--primary', text: t('ui.common.save'), attrs: { type: 'submit' } })])]),
@@ -2655,12 +2673,12 @@
         });
 
         // The time zone is the platform's.
-        if (!platformScope()) tz.disabled = true;
+        if (!platformScope()) tz.disabled = language.disabled = true;
         root.append(
             h('div', { class: 'grid-2' }, [
                 panel('ui.password.title', 'ui.password.desc', [pwForm]),
                 panel('ui.totp.title', 'ui.totp.desc', [totpBox]),
-                panel('ui.settings.appearance', null, [h('div', { class: 'form-grid' }, [field('ui.settings.theme', theme), field('ui.settings.timezone', tz)])]),
+                panel('ui.settings.appearance', null, [h('div', { class: 'form-grid' }, [field('ui.settings.theme', theme), field('ui.settings.timezone', tz), field('ui.settings.language', language, 'ui.settings.languageHint')])]),
                 isPlatformAdmin() && !inWorkspace() ? multiUserCard() : null,
                 inWorkspace() ? workspaceSettingsCard() : null,
                 panel('ui.cache.globalTitle', null, [
@@ -4454,7 +4472,7 @@
             .split(/[s._-]+/)
             .filter(Boolean);
         const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] || 'DP').slice(0, 2);
-        return letters.toLocaleUpperCase('tr');
+        return letters.toLocaleUpperCase(intl());
     }
     function drawAvatar() {
         const el = document.querySelector('#profile-btn .avatar');
@@ -4605,7 +4623,7 @@
             const s = text.trim();
             const lower = s.toLowerCase();
             const out = [];
-            for (const p of visiblePages()) if (!p.sep && (!lower || t(`ui.titles.${p.id}`).toLocaleLowerCase('tr-TR').includes(s.toLocaleLowerCase('tr-TR')))) out.push({ icon: p.icon, label: t('ui.palette.goTo', { page: t(`ui.titles.${p.id}`) }), run: () => (location.hash = `#/${p.id}`) });
+            for (const p of visiblePages()) if (!p.sep && (!lower || t(`ui.titles.${p.id}`).toLocaleLowerCase(intl()).includes(s.toLocaleLowerCase(intl())))) out.push({ icon: p.icon, label: t('ui.palette.goTo', { page: t(`ui.titles.${p.id}`) }), run: () => (location.hash = `#/${p.id}`) });
             if (/^[0-9a-f-]{36}$/i.test(s)) out.unshift({ icon: 'logs', label: t('ui.palette.openRequest', { id: s }), run: () => openDecision(s) });
             if (/^[0-9a-f:.]+(\/\d{1,3})?$/i.test(s) && (s.includes('.') || s.includes(':'))) {
                 out.unshift({ icon: 'bans', label: t('ui.palette.ban', { ip: s }), run: () => banIp(s) });
@@ -4628,7 +4646,7 @@
                 });
             }
             const maint = state.config && state.config.maintenanceMode;
-            if (!lower || t('ui.palette.maintenanceOn').toLocaleLowerCase('tr-TR').includes(s.toLocaleLowerCase('tr-TR')) || t('ui.palette.maintenanceOff').toLocaleLowerCase('tr-TR').includes(s.toLocaleLowerCase('tr-TR'))) {
+            if (!lower || t('ui.palette.maintenanceOn').toLocaleLowerCase(intl()).includes(s.toLocaleLowerCase(intl())) || t('ui.palette.maintenanceOff').toLocaleLowerCase(intl()).includes(s.toLocaleLowerCase(intl()))) {
                 out.push({ icon: 'settings', label: t(maint ? 'ui.palette.maintenanceOff' : 'ui.palette.maintenanceOn'), run: () => saveConfig({ maintenanceMode: !maint }).catch(fail) });
             }
             out.push({ icon: 'moon', label: t('ui.palette.theme'), run: () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark') });
@@ -4874,11 +4892,14 @@
     async function init() {
         setTheme(currentTheme());
         try {
-            const res = await fetch('/assets/tr.json', { credentials: 'same-origin' });
+            const res = await fetch('/assets/locale.json', { credentials: 'same-origin' });
             dict = await res.json();
+            const l = res.headers.get('content-language');
+            if (l && Object.prototype.hasOwnProperty.call(LANGUAGES, l)) lang = l;
         } catch {
             dict = {};
         }
+        document.documentElement.lang = lang;
         applyStaticText();
         initLogin();
         $('profile-btn').addEventListener('click', toggleProfileMenu);

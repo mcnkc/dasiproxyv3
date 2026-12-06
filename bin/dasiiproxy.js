@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-
+// dasiiproxy command line. User-facing output comes from locales/<language>.json.
 // dasiiproxy command line. User-facing output is Turkish (locales/tr.json).
 //   dasiiproxy set-password      prompt (hidden) and store a scrypt hash
 //   dasiiproxy set-password --stdin   read the password from stdin (scripts)

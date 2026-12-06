@@ -15,6 +15,7 @@ const { canonicalIp, parseCidr } = require('../security/ip');
 const { normalizeHost } = require('./vhosts');
 const { normalizeTarget } = require('../security/bans');
 const { CATEGORIES: BOT_CATEGORIES } = require('../security/bots');
+const { LOCALES, setLocale } = require('../i18n');
 
 const SECRET_KEYS = ['dashboardPasswordHash', 'totpSecret', 'dpSessionApiKey', 'cfApiToken', 'discordWebhook', 'metricsToken', 'telegramBotToken', 'notifyWebhookSecret', 'platformSecret'];
 const LEGACY_SECRET_KEYS = ['dashboardPassword']; // v2 stored the password in plaintext
@@ -64,6 +65,7 @@ const DEFAULTS = {
     maxWebSocketsPerIp: 50,
     metricsAllowLoopback: true,
     timezone: 'Europe/Istanbul',
+    language: 'tr', // dashboard, CLI, notifications and API errors: locales/<language>.json
     threatScore: { enabled: false },
     attackMode: { enabled: false },
     compression: { enabled: false },
@@ -429,6 +431,7 @@ const WRITABLE = {
         }
         return out;
     },
+    language: oneOf(LOCALES),
     timezone: (field, v) => {
         if (typeof v !== 'string' || v.length > 64) throw new ValidationError(field);
         try {
@@ -612,6 +615,10 @@ function createSettings({ dataDir, env = process.env, log, hashLegacyPassword })
             })
             .filter(Boolean);
         if (typeof effective.maintenanceMode !== 'boolean') effective.maintenanceMode = false;
+        if (!LOCALES.includes(effective.language)) effective.language = DEFAULTS.language;
+        // The platform's language is the default of t() in this process
+        // (server, workers, CLI): one settings store per process.
+        setLocale(effective.language);
     }
 
     function readEnv() {

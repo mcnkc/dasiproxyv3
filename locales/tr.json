@@ -1045,6 +1045,12 @@
             "themeDark": "Koyu",
             "themeLight": "Açık",
             "timezone": "Saat dilimi",
+            "language": "Dil",
+            "languageHint": "Panel, CLI, bildirimler ve API hata mesajları bu dilde gösterilir. Değişince sayfa yeniden yüklenir.",
+            "languages": {
+                "tr": "Türkçe",
+                "en": "English"
+            },
             "logsTitle": "Kayıtlar ve yenileme",
             "accessLogs": "Erişim kayıtları",
             "accessLogsHint": "İzin verilen her istek logs/ klasörüne yazılır.",

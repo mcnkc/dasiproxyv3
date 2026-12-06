@@ -2,8 +2,8 @@
 
 A self-hosted reverse proxy and traffic-protection layer for sites behind
 Cloudflare. It maps domains to local ports, filters abusive traffic, explains
-every block, and comes with a Turkish admin dashboard. One Node.js process,
-no runtime dependencies.
+every block, and comes with an admin dashboard in Turkish or English. One
+Node.js process, no runtime dependencies.
 
 ```
  visitors ──► Cloudflare ──► dasiiproxy :80 ──► 127.0.0.1:3000  shop.example.com
@@ -32,7 +32,7 @@ no runtime dependencies.
   Discord alerts on down and recovery, live and historical traffic, latency
   percentiles, Prometheus `/metrics`, `/healthz`, `/readyz`, a security
   posture score.
-- **Dashboard.** Turkish, responsive, dark and light, live over SSE.
+- **Dashboard.** Turkish or English (`language` setting), responsive, dark and light, live over SSE.
   scrypt password, optional TOTP, CSRF protection, strict CSP, audit log.
 - **Several users on one install (optional).** Multi-user mode, off by
   default: each person gets a workspace with its own routes, rules, bans,
@@ -165,7 +165,8 @@ node scripts/build-error-pages.js   # after editing the error page text in that 
 ```
 
 Code, comments and docs are English; everything dashboard and CLI users see
-is Turkish and lives in `locales/tr.json`. One deliberate exception: the
+lives in `locales/tr.json` (Turkish, the reference) and `locales/en.json`
+(English); the `language` setting picks one. One deliberate exception: the
 error pages shown to the sites' visitors (`staticPages/*.html`) are English
 and their text is hard-coded in `scripts/build-error-pages.js`.
 

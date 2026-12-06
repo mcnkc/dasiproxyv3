@@ -1,7 +1,7 @@
 'use strict';
 
 // Interactive (or non-interactive) setup wizard. Prompts and messages are
-// Turkish (locales/tr.json); safe to re-run: empty answers keep current
+// in the configured language (locales/); safe to re-run: empty answers keep current
 // values. Secrets go to secrets.json (0600), never to config.json.
 
 const https = require('https');
@@ -87,7 +87,7 @@ async function main(argv) {
     const yn = async (key, current) => {
         const ans = (await ask(t(key, { current: current ? t('setup.yes') : t('setup.no') }))).trim().toLocaleLowerCase('tr-TR');
         if (ans === '') return current;
-        return ans === 'e' || ans === 'evet' || ans === 'y';
+        return ans === 'e' || ans === 'evet' || ans === 'y' || ans === 'yes';
     };
 
     console.log(t('setup.title'));

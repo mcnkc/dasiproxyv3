@@ -5,7 +5,7 @@
 // security and the language policy. Run with `npm run lint`.
 //   - every .js file parses (node --check)
 //   - no HTML string sinks (innerHTML, insertAdjacentHTML, eval, ...)
-//   - no Turkish text in code: user-visible strings live in locales/tr.json
+//   - no Turkish text in code: user-visible strings live in locales/*.json
 //     (the visitor-facing error pages are English on purpose and hard-coded
 //     in scripts/build-error-pages.js, so they need no exception here)
 //   - CLI output and API errors go through t(), not string literals
@@ -46,7 +46,7 @@ const RULES = [
         re: /\.innerHTML\b|\.outerHTML\b|insertAdjacentHTML|document\.write\(|\beval\(|new Function\(/,
     },
     {
-        name: 'Turkish text in code (use locales/tr.json)',
+        name: 'Turkish text in code (use locales/*.json)',
         applies: (f) => f.endsWith('.js') && !isTest(f),
         re: /[çğıİöşüÇĞÖŞÜ]/, // lint-allow
     },

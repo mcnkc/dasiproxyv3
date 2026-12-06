@@ -74,7 +74,7 @@ regular expressions on purpose: Node cannot time them out.
 | Action | Parameters | Effect |
 | --- | --- | --- |
 | `allow` | | stop evaluating rules and continue to the upstream |
-| `block` | `status` (400, 401, 403, 404, 410, 429, 451, 503), `message` (`default`, `region`, `maintenance`, `tooMany`) | error page, or the short Turkish message |
+| `block` | `status` (400, 401, 403, 404, 410, 429, 451, 503), `message` (`default`, `region`, `maintenance`, `tooMany`) | error page, or the short message in the configured `language` |
 | `drop` | | close the connection without an answer |
 | `rate_limit` | `key` (`ip`, `ip+host`, `ip+path`), `limit`, `window` (seconds) | 429 above the limit |
 | `tag` | `tag` | label the request (for later rules and logs) |
