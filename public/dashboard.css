@@ -1720,6 +1720,119 @@ textarea {
     background: var(--status-warn);
 }
 
+/* ---------- Countries (overview): sorted horizontal bars ---------- */
+.countries {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.country {
+    display: grid;
+    grid-template-columns: 24px minmax(96px, 1.2fr) minmax(80px, 2fr) auto minmax(0, 0.8fr);
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--body);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+}
+button.country {
+    cursor: pointer;
+}
+button.country:hover {
+    background: var(--hover);
+}
+.country__flag {
+    font-size: 18px;
+    line-height: 1;
+}
+.country__name {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--heading);
+}
+.country__name .data {
+    color: var(--muted);
+    font-size: 11px;
+}
+.country__bar {
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--selected);
+    overflow: hidden;
+}
+.country__fill {
+    display: flex;
+    justify-content: flex-end;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--brand-1);
+    overflow: hidden;
+}
+.country__blocked {
+    height: 100%;
+    background: var(--status-warn);
+}
+.country__nums {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    justify-content: flex-end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.country__nums small {
+    color: var(--muted);
+}
+.country__rate {
+    color: var(--warn-text);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.countries + p {
+    margin: var(--space-3) 0 0;
+}
+@container (max-width: 560px) {
+    .country {
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        row-gap: var(--space-1);
+    }
+    .country__flag,
+    .country__name {
+        grid-row: 1;
+    }
+    .country__nums {
+        grid-row: 1;
+        grid-column: 3;
+    }
+    .country__bar {
+        grid-row: 2;
+        grid-column: 2 / -1;
+    }
+    .country__rate {
+        grid-row: 3;
+        grid-column: 2 / -1;
+    }
+    .country__rate:empty {
+        display: none;
+    }
+}
+
 /* ---------- Score ---------- */
 .score {
     display: flex;

@@ -226,3 +226,44 @@ test('audit log filters: query string and zone-aware day range', () => {
     assert.match(page, /for \(const el of \[eventSelect, fromInput, toInput\]\) el\.addEventListener\('change', reload\);/);
     assert.match(page, /localStorage\.setItem\('auditPageSize', String\(size\)\)/);
 });
+
+// Overview: the countries card (traffic by visitor country).
+test('countries card: flags from regional indicators, Turkish names with a fallback, bars from the API', () => {
+    const vm = require('node:vm');
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'tr.json'), 'utf8'));
+    const src = js.slice(js.indexOf('    const COUNTRY_CODE = '), js.indexOf('    // Sorted horizontal bars'));
+    const tr = (key) => key.split('.').reduce((n, k) => (n ? n[k] : undefined), dict);
+    const run = (intl) => vm.runInNewContext(`${src}; ({ countryFlag, countryName, COUNTRY_CODE })`, { t: tr, Intl: intl, String });
+    const { countryFlag, countryName, COUNTRY_CODE } = run(Intl);
+    assert.equal(countryFlag('TR'), '\u{1F1F9}\u{1F1F7}');
+    assert.equal(countryFlag('DE'), '\u{1F1E9}\u{1F1EA}');
+    assert.equal(countryName('DE'), 'Almanya');
+    assert.equal(countryName('XX'), dict.ui.countries.unknown);
+    assert.equal(countryName('T1'), dict.ui.countries.tor);
+    // Without Intl.DisplayNames the code itself is shown.
+    const bare = run({
+        DisplayNames: function () {
+            throw new Error('no ICU');
+        },
+    });
+    assert.equal(bare.countryName('DE'), 'DE');
+    assert.equal(COUNTRY_CODE.test('T1') && COUNTRY_CODE.test('TR') && !COUNTRY_CODE.test('tr') && !COUNTRY_CODE.test('TRK'), true);
+
+    const overview = js.slice(js.indexOf('    function renderOverview('), js.indexOf('    function eventButton('));
+    assert.match(overview, /api\('GET', `\/api\/metrics\/countries\?range=\$\{range\}&limit=10`\)/, 'the card follows the traffic range');
+    assert.match(overview, /sectionHead\(t\('ui\.countries\.title'\)/);
+    // A click only for those who may write rules; it opens the rule editor prefilled.
+    assert.match(overview, /roleAtLeast\('editor'\) && !defaultMember\(\)/);
+    assert.match(overview, /sessionStorage\.setItem\('ruleCountry', code\)/);
+    const rules = js.slice(js.indexOf('    function renderRules('), js.indexOf('    // ====================================================== multi-user mode'));
+    assert.match(rules, /sessionStorageGet\('ruleCountry'\)/);
+    assert.match(rules, /COUNTRY_CODE\.test\(country\)/);
+    assert.match(rules, /when: \{ all: \[\{ field: 'country', op: 'eq', value: country \}\] \}/);
+    // Bars and colours come from the theme tokens (both themes).
+    const css = fs.readFileSync(path.join(ROOT, 'public', 'dashboard.css'), 'utf8');
+    const block = css.slice(css.indexOf('.countries {'), css.indexOf('.countries + p {'));
+    assert.ok(block.length > 100);
+    assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b|rgba?\(/i, 'hard-coded colour in the countries card');
+    assert.match(block, /\.country__fill \{[^}]*var\(--brand-1\)/);
+    assert.match(block, /\.country__blocked \{[^}]*var\(--status-warn\)/);
+});

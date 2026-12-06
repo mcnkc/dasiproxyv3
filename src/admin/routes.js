@@ -46,6 +46,7 @@ const TABLE = [
     R('GET /api/status', 'workspace', 'viewer'),
     R('GET /api/metrics', 'workspace', 'viewer'),
     R('GET /api/metrics/history', 'workspace', 'viewer'),
+    R('GET /api/metrics/countries', 'workspace', 'viewer'),
     R('GET /api/decisions', 'workspace', 'viewer'),
     R('GET /api/decision', 'workspace', 'viewer'),
     R('POST /api/decisions/test', 'workspace', 'viewer'),

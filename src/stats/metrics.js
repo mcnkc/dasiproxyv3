@@ -7,10 +7,12 @@
 //   - history: per-minute buckets for 24 h and per-hour buckets for 30 days
 //   - top blocked IPs: space-saving top-K (bounded map)
 //   - event-loop delay (perf_hooks)
+//   - requests per visitor country (./countries.js: fixed code list)
 // Per-host counters exist only for configured vhosts, so attacker-chosen Host
 // headers cannot grow memory.
 
 const { monitorEventLoopDelay } = require('perf_hooks');
+const { createCountryStats } = require('./countries');
 
 // Latency bucket upper bounds in ms (last bucket is +Inf).
 const BOUNDS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, Infinity];
@@ -83,6 +85,7 @@ function createMetrics({ now = () => Date.now(), isKnownHost = () => true } = {}
     const top = new Map(); // ip -> count (space-saving)
     let connections = 0;
     let inFlight = 0;
+    const countries = createCountryStats({ now });
 
     const seconds = ring(WINDOW_S + 1, 1000, () => ({ requests: 0, blocked: 0, errors: 0, hist: emptyHist() }));
     const minutes = ring(MINUTES, 60000, emptyPoint);
@@ -162,6 +165,12 @@ function createMetrics({ now = () => Date.now(), isKnownHost = () => true } = {}
             }
         },
         upstreamError: () => totals.upstreamErrors++,
+        // Once per finished request: its country code and whether it was blocked.
+        countryHit: (code, blocked) => countries.hit(code, blocked),
+        // Country counts from a follower worker ({ code: [requests, blocked] }).
+        mergeCountries: (counts) => countries.merge(counts),
+        // range: '1h' | '24h' | '7d' | '30d'; null for another value.
+        countries: (range, limit) => countries.top(range, limit),
 
         // Rolling numbers for the dashboard.
         snapshot() {
@@ -256,9 +265,10 @@ function createMetrics({ now = () => Date.now(), isKnownHost = () => true } = {}
         },
 
         // Hourly history survives restarts (small: at most 720 points).
-        toJSON: () => ({ hours: hours.last(now()).filter((s) => s.v.requests || s.v.blocked) }),
+        toJSON: () => ({ hours: hours.last(now()).filter((s) => s.v.requests || s.v.blocked), countries: countries.toJSON() }),
         restore(data) {
             if (data && Array.isArray(data.hours)) hours.restore(data.hours);
+            if (data && data.countries) countries.restore(data.countries);
         },
         forgetHost: (host) => hosts.delete(host),
         close: () => loop.disable(),

@@ -424,6 +424,60 @@
         return svg;
     }
 
+    // ------------------------------------------------------- countries
+    // Flag emoji from the code's regional indicator symbols (no image
+    // assets). XX (unknown) and T1 (Tor) get a globe and an onion.
+    const COUNTRY_CODE = /^(?:[A-Z]{2}|T1)$/;
+    function countryFlag(code) {
+        if (code === 'XX') return String.fromCodePoint(0x1f310);
+        if (code === 'T1') return String.fromCodePoint(0x1f9c5);
+        return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+    }
+    let regionNames;
+    function countryName(code) {
+        if (code === 'XX') return t('ui.countries.unknown');
+        if (code === 'T1') return t('ui.countries.tor');
+        try {
+            if (regionNames === undefined) regionNames = new Intl.DisplayNames(['tr'], { type: 'region' });
+            const name = regionNames ? regionNames.of(code) : null;
+            return name && name !== code ? name : code;
+        } catch {
+            regionNames = null;
+            return code;
+        }
+    }
+    // Sorted horizontal bars: flag, name, requests, share; the blocked part
+    // of each bar in the warning colour. onPick(code) makes the rows buttons.
+    function countryList(r, onPick) {
+        const list = h('ol', { class: 'countries', attrs: { 'aria-label': t('ui.countries.title') } });
+        const max = Math.max(1, ...r.countries.map((c) => c.requests));
+        for (const c of r.countries) {
+            const name = countryName(c.code);
+            const share = c.requests / r.total.requests;
+            const blockedShare = c.requests ? c.blocked / c.requests : 0;
+            const part = h('span', { class: 'country__blocked' });
+            part.style.width = `${blockedShare * 100}%`;
+            const fill = h('span', { class: 'country__fill' }, [part]);
+            fill.style.width = `${(c.requests / max) * 100}%`;
+            const label = t('ui.countries.rowLabel', { name, n: num(c.requests), share: pct(share), blocked: pct(blockedShare) });
+            const parts = [
+                h('span', { class: 'country__flag', attrs: { 'aria-hidden': 'true' }, text: countryFlag(c.code) }),
+                h('span', { class: 'country__name' }, [h('span', { text: name }), h('span', { class: 'data', text: c.code })]),
+                h('span', { class: 'country__bar', attrs: { 'aria-hidden': 'true' } }, [fill]),
+                h('span', { class: 'country__nums data' }, [num(c.requests), h('small', { text: pct(share) })]),
+                h('span', { class: 'country__rate', text: c.blocked ? t('ui.countries.blockedShare', { share: pct(blockedShare) }) : '' }),
+            ];
+            let row;
+            if (onPick) {
+                row = h('button', { class: 'country', attrs: { type: 'button', title: t('ui.countries.ruleHint'), 'aria-label': `${label}. ${t('ui.countries.ruleHint')}` } }, parts);
+                row.addEventListener('click', () => onPick(c.code));
+            } else row = h('div', { class: 'country', attrs: { role: 'group', 'aria-label': label } }, parts);
+            list.append(h('li', {}, [row]));
+        }
+        const foot = r.other.countries ? h('p', { class: 'small muted', text: t('ui.countries.other', { n: num(r.other.countries), requests: num(r.other.requests) }) }) : null;
+        return h('div', {}, [list, foot]);
+    }
+
     // ------------------------------------------------------ stat cards
     function statCard({ tile, iconName, labelKey, meter }) {
         const value = h('div', { class: 'stat__value', text: t('ui.common.none') });
@@ -1202,6 +1256,7 @@
         const ranges = segmented('range', [['1h', t('ui.overview.range1h')], ['24h', t('ui.overview.range24h')], ['7d', t('ui.overview.range7d')], ['30d', t('ui.overview.range30d')]], range, (v) => {
             range = v;
             loadChart();
+            loadCountries();
         }, 'ui.overview.rangeLabel');
         root.append(sectionHead(t('ui.overview.traffic'), null, ranges), h('div', { class: 'panel' }, [chartBox, legend]));
         async function loadChart() {
@@ -1214,7 +1269,38 @@
             }
         }
         loadChart();
-        const chartTimer = setInterval(loadChart, 60000);
+
+        // Countries over the same range (CF-IPCountry, trusted only via Cloudflare).
+        const countriesHead = h('div', {}, [sectionHead(t('ui.countries.title'))]);
+        const countriesBox = h('div', {}, [skeleton(4)]);
+        root.append(countriesHead, h('div', { class: 'panel' }, [countriesBox]));
+        // Editors may turn a country into a rule: the rule editor opens prefilled.
+        const pickCountry =
+            roleAtLeast('editor') && !defaultMember()
+                ? (code) => {
+                      try {
+                          sessionStorage.setItem('ruleCountry', code);
+                      } catch {
+                          // storage blocked: the rules page still opens
+                      }
+                      location.hash = '#/rules';
+                  }
+                : null;
+        async function loadCountries() {
+            try {
+                const r = await api('GET', `/api/metrics/countries?range=${range}&limit=10`);
+                const n = r.countries.length + r.other.countries;
+                clear(countriesHead).append(sectionHead(t('ui.countries.title'), n ? t('ui.countries.count', { n: num(n) }) : null));
+                clear(countriesBox).append(r.total.requests ? countryList(r, pickCountry) : emptyState(t('ui.overview.noTraffic')));
+            } catch (e) {
+                clear(countriesBox).append(errorState(e));
+            }
+        }
+        loadCountries();
+        const chartTimer = setInterval(() => {
+            loadChart();
+            loadCountries();
+        }, 60000);
 
         // Routes
         const routesHead = h('div');
@@ -3087,6 +3173,23 @@
                 const open = sessionStorageGet('openRule');
                 const target = open && view.rules.find((r) => r.id === open);
                 if (target) editor(target);
+                // From the countries card: a new country rule, in monitor mode.
+                const country = sessionStorageGet('ruleCountry');
+                if (!target && country && COUNTRY_CODE.test(country)) {
+                    editor(
+                        {
+                            id: RF.uniqueId(`country-${country.toLowerCase()}`, view.rules.map((r) => r.id)),
+                            name: t('ui.countries.ruleName', { name: countryName(country) }),
+                            enabled: true,
+                            mode: 'monitor',
+                            priority: 1000,
+                            scope: { hosts: ['*'] },
+                            when: { all: [{ field: 'country', op: 'eq', value: country }] },
+                            action: { type: 'block', status: 403 },
+                        },
+                        true
+                    );
+                }
             },
             (e) => clear(listBox).append(errorState(e))
         );

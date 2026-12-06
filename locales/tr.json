@@ -441,6 +441,17 @@
             "noEvents": "Henüz engellenen istek yok. Her şey sakin.",
             "eventLabel": "{{ip}} adresinden gelen istek: {{reason}}. Ayrıntıları aç."
         },
+        "countries": {
+            "title": "Ülkeler",
+            "count": "{{n}} ülke",
+            "unknown": "Bilinmiyor",
+            "tor": "Tor ağı",
+            "rowLabel": "{{name}}: {{n}} istek, trafiğin {{share}} kadarı, {{blocked}} engellendi",
+            "blockedShare": "{{share}} engellendi",
+            "other": "Diğer {{n}} ülkeden toplam {{requests}} istek",
+            "ruleHint": "Bu ülke için kural oluştur",
+            "ruleName": "Ülke: {{name}}"
+        },
         "routes": {
             "subtitle": "Domainleri ve subdomainleri yerel sunuculara yönlendirin.",
             "search": "Domain veya subdomain ara",

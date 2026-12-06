@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const { createLogger } = require('./logging/logger');
 const { createAccessLog } = require('./logging/access-log');
 const { createMetrics } = require('./stats/metrics');
+const { countryOf, createCountryDelta } = require('./stats/countries');
 const { createDecisionLog } = require('./stats/decisions');
 const { createVerifier } = require('./security/bots');
 const { createHealth } = require('./proxy/health');
@@ -542,6 +543,17 @@ function createApp(options = {}) {
         metrics.restore(stored);
         defaultMetrics.restore(stored && stored.default);
     }
+    // Visitor countries: a follower counts them in its own metrics (never
+    // shown) and hands the counts to the leader with each snapshot, per
+    // scope: 'platform', 'default' or 'ws:<workspace id>'.
+    const countryDeltas = follower ? new Map() : null;
+    function countCountry(m, scope, code, blocked) {
+        m.countryHit(code, blocked);
+        if (!countryDeltas) return;
+        let d = countryDeltas.get(scope);
+        if (!d) countryDeltas.set(scope, (d = createCountryDelta()));
+        d.hit(code, blocked);
+    }
     const metricsWriter = follower ? NO_WRITER : storage.writer('stats', () => JSON.stringify({ ...metrics.toJSON(), default: defaultMetrics.toJSON() }), {
         delayMs: 1000,
         onError: (e) => log.error('[STATS] save failed:', e.message),
@@ -767,12 +779,18 @@ function createApp(options = {}) {
         let ws = null;
         // A request to one of the default workspace's routes.
         let ownDefault = false;
+        // Visitor country (trusted only via Cloudflare) and whether the request was blocked.
+        let country = 'XX';
+        let rejected = false;
         res.once('close', () => {
             // Platform totals count every request; per-host numbers of another
             // workspace are kept only in that workspace's own metrics.
             metrics.requestFinished(res.statusCode, Date.now() - reqStartTime, ws ? null : finishedHost, proxied);
             if (ws) ws.metrics.requestFinished(res.statusCode, Date.now() - reqStartTime, finishedHost, proxied);
             else if (ownDefault) defaultMetrics.requestFinished(res.statusCode, Date.now() - reqStartTime, finishedHost, proxied);
+            countCountry(metrics, 'platform', country, rejected);
+            if (ws) countCountry(ws.metrics, `ws:${ws.id}`, country, rejected);
+            else if (ownDefault) countCountry(defaultMetrics, 'default', country, rejected);
             if (proxied) {
                 attackWindow.proxied++;
                 if (res.statusCode >= 500) attackWindow.s5xx++;
@@ -783,6 +801,9 @@ function createApp(options = {}) {
 
         const decision = pipeline.evaluate(req);
         finishedHost = decision.ctx.matchHost || decision.ctx.host;
+        country = countryOf(decision.ctx.client, req.headers['cf-ipcountry']);
+        // Every answer other than proxying was counted as blocked (onBlock).
+        rejected = decision.action !== 'proxy';
         attackWindow.requests++;
         if (decision.action !== 'proxy') attackWindow.blocked++;
         if (decision.ctx.ip && attackWindow.ips.size < 100000) attackWindow.ips.add(decision.ctx.ip);
@@ -840,6 +861,7 @@ function createApp(options = {}) {
         if (pluginHost.active()) {
             const blocked = pluginHost.checkRequest({ ip, host, method: req.method, path: req.url, headers: req.headers, workspaceId: ws ? ws.id : 'default' });
             if (blocked) {
+                rejected = true;
                 metrics.requestBlocked(`plugin.${blocked.plugin}`, ip);
                 if (ws) ws.metrics.requestBlocked(`plugin.${blocked.plugin}`, ip);
                 else if (ownDefault) defaultMetrics.requestBlocked(`plugin.${blocked.plugin}`, ip);
@@ -882,6 +904,7 @@ function createApp(options = {}) {
             if (ws) {
                 if (!ws.acquire()) {
                     if (ctx.cacheCapture) ctx.cacheCapture.abort();
+                    rejected = true;
                     metrics.requestBlocked('workspace.connections', ip);
                     ws.metrics.requestBlocked('workspace.connections', ip);
                     return sendError(res, 503, ctx, { 'Retry-After': '1' });
@@ -892,6 +915,7 @@ function createApp(options = {}) {
             const go = (a) => {
                 if (a && !a.ok) {
                     if (ctx.cacheCapture) ctx.cacheCapture.abort();
+                    rejected = true;
                     metrics.requestBlocked(`atr.${a.reason}`, ip);
                     if (ws) ws.metrics.requestBlocked(`atr.${a.reason}`, ip);
                     else if (ownDefault) defaultMetrics.requestBlocked(`atr.${a.reason}`, ip);
@@ -1185,6 +1209,24 @@ function createApp(options = {}) {
         return out;
     }
     const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
+    // A follower's country counts since its last snapshot, by scope.
+    function takeCountries() {
+        if (!countryDeltas || !countryDeltas.size) return undefined;
+        const out = {};
+        for (const [scope, d] of countryDeltas) out[scope] = d.take();
+        countryDeltas.clear();
+        return out;
+    }
+    // The leader adds them to the metrics of the same scope; a workspace it
+    // does not know (deleted meanwhile) is skipped.
+    function mergeCountries(c) {
+        if (!c || typeof c !== 'object' || Array.isArray(c)) return;
+        for (const [scope, counts] of Object.entries(c).slice(0, 10000)) {
+            const rt = scope.startsWith('ws:') ? workspaces.get(scope.slice(3)) : null;
+            const target = scope === 'platform' ? metrics : scope === 'default' ? defaultMetrics : rt ? rt.metrics : null;
+            if (target) target.mergeCountries(counts);
+        }
+    }
     function onClusterMessage(msg) {
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'reload') return reload();
@@ -1206,8 +1248,9 @@ function createApp(options = {}) {
         }
         else if (msg.type === 'hello') broadcastAttack();
         else if (msg.type === 'snapshot' && Number.isInteger(msg.slot)) {
-            const { window: w, ...rest } = msg;
+            const { window: w, countries, ...rest } = msg;
             workerSnapshots.set(msg.slot, rest);
+            mergeCountries(countries);
             if (w && typeof w === 'object') {
                 attackWindow.requests += count(w.requests);
                 attackWindow.blocked += count(w.blocked);
@@ -1232,7 +1275,7 @@ function createApp(options = {}) {
     if (clusterRole) {
         clusterRole.onMessage(onClusterMessage);
         if (follower) {
-            const timer = setInterval(() => clusterRole.send({ type: 'snapshot', ...ownSnapshot(), window: takeWindow() }), options.snapshotIntervalMs || 2000);
+            const timer = setInterval(() => clusterRole.send({ type: 'snapshot', ...ownSnapshot(), window: takeWindow(), countries: takeCountries() }), options.snapshotIntervalMs || 2000);
             timer.unref();
             timers.push(timer);
         }

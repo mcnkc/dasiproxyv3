@@ -173,6 +173,11 @@ paths:
       summary: Traffic history
       parameters: [{ name: range, in: query, schema: { type: string, enum: [1h, 24h, 7d, 30d] } }]
       responses: { '200': { description: '[{ t, requests, blocked, errors }]' } }
+  /api/metrics/countries:
+    get:
+      summary: Requests per visitor country (CF-IPCountry, trusted only via Cloudflare; XX unknown, T1 Tor)
+      parameters: [{ name: range, in: query, schema: { type: string, enum: [1h, 24h, 7d, 30d] } }, { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 300 } }]
+      responses: { '200': { description: '{ range, total: { requests, blocked }, countries: [{ code, requests, blocked }], other: { requests, blocked, countries } }' }, '400': { description: range.invalid } }
   /api/posture: { get: { summary: Security posture checks and score, responses: { '200': { description: '{ score, checks: [{ id, ok, weight }] }' } } } }
   /api/config:
     get: { summary: Settings; secrets only as { set, source }, responses: { '200': { description: ok } } }
@@ -494,6 +499,8 @@ paths:
     get: { summary: 'Workspace-scoped GET /api/metrics: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/metrics/history:
     get: { summary: 'Workspace-scoped GET /api/metrics/history: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
+  /api/v1/workspaces/{id}/metrics/countries:
+    get: { summary: 'Workspace-scoped GET /api/metrics/countries: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/decisions:
     get: { summary: 'Workspace-scoped GET /api/decisions: the same request and answer, for workspace {id}. Needs: viewer or above.', parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: '^(default|ws_[a-f0-9]{20})$' } }], x-level: workspace, x-role: viewer, responses: { '200': { description: ok }, '401': { description: auth.required }, '403': { description: 'forbidden, workspace.suspended' }, '404': { description: workspace.notFound } } }
   /api/v1/workspaces/{id}/decision:
@@ -695,6 +702,7 @@ x-routes:
   - { method: GET, path: '/api/status', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/status' }
   - { method: GET, path: '/api/metrics', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/metrics' }
   - { method: GET, path: '/api/metrics/history', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/metrics/history' }
+  - { method: GET, path: '/api/metrics/countries', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/metrics/countries' }
   - { method: GET, path: '/api/decisions', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/decisions' }
   - { method: GET, path: '/api/decision', level: workspace, role: viewer, scope: 'read', scoped: '/api/v1/workspaces/{id}/decision' }
   - { method: POST, path: '/api/decisions/test', level: workspace, role: viewer, scope: 'admin', scoped: '/api/v1/workspaces/{id}/decisions/test' }

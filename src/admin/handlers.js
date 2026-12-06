@@ -189,6 +189,14 @@ function createHandlers(b, shared) {
             if (!h) throw new HttpError(400, 'range.invalid', t('errors.badRequest'));
             return h;
         },
+        // Requests per visitor country over the same ranges, scoped like the
+        // other metrics: { range, total, countries: [{ code, requests, blocked }], other }.
+        'GET /api/metrics/countries': ({ url, role }) => {
+            const limit = Math.min(300, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 10));
+            const c = metricsFor(role, url).countries(url.searchParams.get('range') || '1h', limit);
+            if (!c) throw new HttpError(400, 'range.invalid', t('errors.badRequest'));
+            return c;
+        },
 
         'GET /api/config': ({ token, role }) => (token && !token.scopes.includes('admin') ? redactSettings(configView(role)) : configView(role)),
         'POST /api/config': async ({ req, token, role }) => {
