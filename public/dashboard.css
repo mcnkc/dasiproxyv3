@@ -2878,3 +2878,9 @@ button.country:hover {
     margin-top: 6px;
     max-height: 320px;
 }
+
+/* Ban import: a replace that would drop bans from a broken file. */
+.import-warn {
+    margin: 8px 0;
+    color: var(--alert-text);
+}

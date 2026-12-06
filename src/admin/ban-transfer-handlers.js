@@ -4,7 +4,11 @@
 //
 //   GET  /api/bans/export?format=json|csv       download of the ban list
 //   POST /api/bans/import/preview  { content, format?, mode? }   dry run
-//   POST /api/bans/import          { content, format?, mode? }   applies it
+//   POST /api/bans/import          { content, format?, mode?, force? }   applies it
+//
+// A replace the plan marks unsafe (it drops bans while the file has invalid
+// rows or adds nothing) is refused with 409 ban.import.replaceUnsafe unless
+// force is true; the preview reports it as unsafe: true.
 //
 // Built per workspace bundle like handlers.js: b.lists reaches exactly one
 // workspace's bans. In a workspace other than the default one that is its
@@ -16,7 +20,8 @@ const { t } = require('../i18n');
 const { HttpError, readBody } = require('./http');
 const transfer = require('../security/ban-transfer');
 
-// The file travels as a JSON string: room for escaping on top of the file limit.
+// The file travels as a JSON string: room for escaping (quotes, backslashes,
+// CRLF) on top of the file limit; readImport checks the file itself.
 const IMPORT_BODY_BYTES = transfer.MAX_IMPORT_BYTES * 2 + 64 * 1024;
 const MEMBER_ROLES = new Set(['viewer', 'editor', 'owner']);
 
@@ -46,8 +51,10 @@ function createBanTransferHandlers(b) {
             ...plan.counts,
             errors: plan.errors.map((x) => ({ ...x, message: message(x.code) })),
             errorsTruncated: plan.errorsTruncated,
+            unsafe: plan.unsafe,
         };
         if (dryRun) return out;
+        if (plan.unsafe && body.force !== true) throw new HttpError(409, 'ban.import.replaceUnsafe', message('ban.import.replaceUnsafe'));
         const done = b.lists.importBans(plan.entries, { replace: mode === 'replace' });
         return { ...out, added: done.added, removed: done.removed.length };
     }

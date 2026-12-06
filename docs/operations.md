@@ -20,19 +20,34 @@ dasiiproxy bans export --format csv > bans.csv     # or --format json, --out FIL
 dasiiproxy bans import bans.csv --dry-run          # counts and row errors, no change
 dasiiproxy bans import bans.csv                    # merge (default)
 dasiiproxy bans import bans.json --replace         # the file becomes the whole list
+curl -s ... | dasiiproxy bans import -             # read the file from stdin
 ```
+
+Exit codes: 0 every row used, 2 imported but some rows were invalid,
+1 nothing done (bad file, refused replace).
 
 The same is on the Yasaklar page (JSON / CSV download, import with a
 preview) and in the API: `GET /api/bans/export?format=json|csv`,
 `POST /api/bans/import/preview` and `POST /api/bans/import` with
-`{ content, format, mode }` (editor role, `bans:write` token scope).
+`{ content, format, mode, force }` (editor role, `bans:write` token scope).
 
 - JSON is the export document or a bare array like `blacklist.json`; CSV
   needs a header row with `target` (or `ip`) and may have `reason`,
-  `source`, `created_at`, `expires_at` (ISO 8601 or Unix ms; empty = permanent).
+  `source`, `created_at`, `expires_at` (ISO 8601, Unix ms or Unix seconds;
+  a time without a zone is UTC; empty = permanent).
 - Each row is checked: invalid IPs or ranges are reported and skipped,
-  expired bans skipped, targets already banned (merge) or repeated in the
-  file counted as duplicates. Limits: 1 MiB and 10 000 rows per file.
+  expired bans skipped, targets already banned at least as long (merge) or
+  repeated in the file counted as duplicates; a longer ban in the file
+  extends a live one. Ranges wider than /8 (IPv4) or /16 (IPv6), loopback
+  addresses and sources other than `manual`, `rateLimit`, `honeypot`,
+  `dpsession`, `score` are refused: one such row would take every site
+  down or evict real automatic bans. An unclosed CSV quote rejects the
+  whole file. Limits: 4 MiB and 10 000 rows per file; a JSON export holds
+  one ban per line so a full export always imports again.
+- Replace is refused (409 `ban.import.replaceUnsafe`; CLI exit 1) when it
+  would remove bans while the file has invalid rows or adds nothing: a
+  broken file must not empty the list. Send `force: true` (CLI `--force`,
+  the dashboard asks for an explicit tick) when that is really meant.
 - CSV cells that start with `=`, `+`, `-`, `@`, tab or CR are exported with a
   leading `'` so spreadsheets do not run them as formulas; import removes it.
 - Inside a workspace, export and import cover that workspace's own bans;

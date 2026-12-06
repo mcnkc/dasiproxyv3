@@ -9,7 +9,7 @@
 //   dasiiproxy add <domain> <port|maintenance>, remove <domain>
 //   dasiiproxy ban <ip|cidr> [--minutes N] [--reason TEXT], unban <ip|cidr>
 //   dasiiproxy bans export [--format json|csv] [--out FILE]
-//   dasiiproxy bans import <FILE> [--format json|csv] [--replace] [--dry-run]
+//   dasiiproxy bans import <FILE|-> [--format json|csv] [--replace [--force]] [--dry-run]
 //   dasiiproxy backup [--out FILE] [--passphrase-stdin]
 //   dasiiproxy restore <FILE> [--passphrase-stdin]
 //   dasiiproxy migrate [--from V2_DIR] [--dry-run]
@@ -82,9 +82,30 @@ function genKey() {
     return 0;
 }
 
+// Whole stdin as text, bounded like an import file.
+function readStdinAll() {
+    const { MAX_IMPORT_BYTES } = require('../src/security/ban-transfer');
+    return new Promise((resolve, reject) => {
+        const chunks = [];
+        let size = 0;
+        process.stdin.on('data', (c) => {
+            size += c.length;
+            if (size > MAX_IMPORT_BYTES + 3) {
+                process.stdin.destroy();
+                const { TransferError } = require('../src/security/ban-transfer');
+                reject(new TransferError('ban.import.tooLarge', 413));
+            } else chunks.push(c);
+        });
+        process.stdin.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        process.stdin.on('error', reject);
+    });
+}
+
 // dasiiproxy bans export [--format json|csv] [--out FILE]
-// dasiiproxy bans import FILE [--format json|csv] [--replace] [--dry-run]
-// Export goes to stdout unless --out is given; errors never do.
+// dasiiproxy bans import FILE|- [--format json|csv] [--replace [--force]] [--dry-run]
+// Export goes to stdout unless --out is given; errors never do. Import
+// reads stdin for '-'. Exit 0 when every row was usable, 2 when some rows
+// were invalid (the others are imported), 1 when nothing was done.
 const ROW_ERRORS_SHOWN = 20;
 async function bansCommand(args) {
     const { TransferError, describe } = require('../src/security/ban-transfer');
@@ -105,12 +126,13 @@ async function bansCommand(args) {
         }
         if (sub === 'import' && file) {
             const dryRun = args.includes('--dry-run');
-            const r = await cmds.bansImport(dataDir, file, { format, mode: args.includes('--replace') ? 'replace' : 'merge', dryRun, workspace });
+            const source = file === '-' ? { text: await readStdinAll() } : file;
+            const r = await cmds.bansImport(dataDir, source, { format, mode: args.includes('--replace') ? 'replace' : 'merge', dryRun, force: args.includes('--force'), workspace });
             out(t(dryRun ? 'cli.bans.preview' : 'cli.bans.imported', r));
             for (const e of r.errors.slice(0, ROW_ERRORS_SHOWN)) out(t('cli.bans.rowError', { row: e.row, message: describe(e.code) }));
             if (r.invalid > ROW_ERRORS_SHOWN) out(t('cli.bans.moreErrors', { n: r.invalid - ROW_ERRORS_SHOWN }));
             if (!dryRun) out(t('cli.reloadHint'));
-            return 0;
+            return r.invalid > 0 ? 2 : 0;
         }
     } catch (e) {
         if (e instanceof TransferError) {

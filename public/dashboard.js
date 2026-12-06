@@ -304,7 +304,7 @@
     // Buttons for the Yasaklar page head: download the ban list as JSON or
     // CSV, import a file (preview first, then confirm). After an import the
     // page is drawn again, whatever list view it has.
-    const BAN_IMPORT_MAX_BYTES = 1024 * 1024;
+    const BAN_IMPORT_MAX_BYTES = 4 * 1024 * 1024; // ban-transfer.js MAX_IMPORT_BYTES
     const BAN_IMPORT_ERRORS_SHOWN = 20;
     function banTransferActions() {
         async function download(format) {
@@ -372,7 +372,7 @@
             clear(result);
             const file = fileInput.files && fileInput.files[0];
             if (!file) return;
-            if (file.size > BAN_IMPORT_MAX_BYTES) return result.append(h('p', { text: t('ui.bans.transfer.fileTooLarge') }));
+            if (file.size > BAN_IMPORT_MAX_BYTES) return result.append(h('p', { text: t('ui.bans.transfer.fileTooLarge', { maxMb: BAN_IMPORT_MAX_BYTES / 1048576 }) }));
             const lower = file.name.toLowerCase();
             const body = { content: await file.text(), mode: mode.value, ...(lower.endsWith('.csv') ? { format: 'csv' } : lower.endsWith('.json') ? { format: 'json' } : {}) };
             let r;
@@ -394,6 +394,16 @@
             if (!r.added && !r.removed) return result.append(h('p', { text: t('ui.bans.transfer.nothing') }));
             request = body;
             okBtn.className = `btn ${r.removed ? 'btn--danger' : 'btn--primary'}`;
+            // A replace that would empty the list from a broken file needs an explicit tick.
+            if (r.unsafe) {
+                const tick = h('input', { attrs: { type: 'checkbox' } });
+                result.append(h('p', { class: 'import-warn', attrs: { role: 'alert' }, text: t('ui.bans.transfer.unsafe', r) }), h('label', { class: 'check' }, [tick, h('span', { text: t('ui.bans.transfer.force', r) })]));
+                tick.addEventListener('change', () => {
+                    request = tick.checked ? { ...body, force: true } : body;
+                    okBtn.disabled = !tick.checked;
+                });
+                return;
+            }
             okBtn.disabled = false;
         }
         fileInput.addEventListener('change', preview);

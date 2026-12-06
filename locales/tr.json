@@ -23,7 +23,11 @@
             "reason": "Sebep metin olmalı.",
             "source": "Geçersiz kaynak adı.",
             "created": "Geçersiz başlangıç zamanı.",
-            "expires": "Geçersiz bitiş zamanı."
+            "expires": "Geçersiz bitiş zamanı.",
+            "rangeTooWide": "Aralık çok geniş (IPv4 için en az /8, IPv6 için en az /16): bütün siteleri kapatırdı.",
+            "loopback": "Yerel adres (loopback) yasaklanamaz.",
+            "encoding": "Dosya UTF-16 kodlu. UTF-8 olarak kaydedip tekrar deneyin (Excel: \"CSV UTF-8\").",
+            "replaceUnsafe": "Değiştirme durduruldu: dosyada hatalı satırlar var ya da eklenecek yasak yok, mevcut yasaklar silinirdi. Dosyayı düzeltin ya da bilerek onaylayın (CLI: --force)."
         },
         "tooManyStreams": "Çok fazla açık canlı bağlantı var. Başka bir sekmeyi kapatıp tekrar deneyin.",
         "decisionNotFound": "Bu istek kimliği için kayıt yok. Kayıtlar yalnızca son birkaç bin istek için tutulur.",
@@ -237,7 +241,7 @@
         }
     },
     "cli": {
-        "usage": "Kullanım: dasiiproxy <komut>\n\nKomutlar:\n  status                         Kurulum özeti ve sunucunun çalışıp çalışmadığı\n  add <alan-adı> <port>          Rota ekler (port yerine \"maintenance\" de olur)\n  remove <alan-adı>              Rotayı siler\n  ban <ip|cidr> [--minutes N] [--reason METİN]   Yasaklar (süre yoksa kalıcı)\n  unban <ip|cidr>                Yasağı kaldırır\n  bans export [--format json|csv] [--out DOSYA]   Yasak listesini dışa aktarır\n  bans import <DOSYA> [--format json|csv] [--replace] [--dry-run]   Yasakları içe aktarır\n  backup [--out DOSYA] [--passphrase-stdin]      Yedek alır (parola ile şifreli)\n  restore <DOSYA> [--passphrase-stdin]           Yedeği geri yükler\n  migrate [--from V2_KLASÖRÜ] [--dry-run]        v2 kurulumunu v3'e taşır\n  upstream add|remove|drain <alan-adı> <host:port>  Hedef sunucu ekler, çıkarır ya da boşaltır\n  attack on|off|auto|status       Saldırı Modunu elle aç/kapat ya da durumunu göster\n  multiuser enable|disable|status   Çoklu Kullanıcı Modunu açar, kapatır ya da durumunu gösterir\n  workspace create <ad> | list | delete <kimlik>   Çalışma Alanlarını yönetir\n  user create <kullanıcı-adı> [--workspace KİMLİK] [--role ROL]   Kullanıcı oluşturur (Geçici Şifre bir kez gösterilir)\n  user disable|enable|reset-password <kullanıcı-adı>\n  (add, remove, ban, unban, bans: --workspace KİMLİK ile bir Çalışma Alanında çalışır)\n  set-password                   Panel şifresini ayarlar\n  gen-key                        Yeni bir dpsession API anahtarı üretir\n  --help                         Bu yardımı gösterir",
+        "usage": "Kullanım: dasiiproxy <komut>\n\nKomutlar:\n  status                         Kurulum özeti ve sunucunun çalışıp çalışmadığı\n  add <alan-adı> <port>          Rota ekler (port yerine \"maintenance\" de olur)\n  remove <alan-adı>              Rotayı siler\n  ban <ip|cidr> [--minutes N] [--reason METİN]   Yasaklar (süre yoksa kalıcı)\n  unban <ip|cidr>                Yasağı kaldırır\n  bans export [--format json|csv] [--out DOSYA]   Yasak listesini dışa aktarır\n  bans import <DOSYA|-> [--format json|csv] [--replace [--force]] [--dry-run]   Yasakları içe aktarır\n  backup [--out DOSYA] [--passphrase-stdin]      Yedek alır (parola ile şifreli)\n  restore <DOSYA> [--passphrase-stdin]           Yedeği geri yükler\n  migrate [--from V2_KLASÖRÜ] [--dry-run]        v2 kurulumunu v3'e taşır\n  upstream add|remove|drain <alan-adı> <host:port>  Hedef sunucu ekler, çıkarır ya da boşaltır\n  attack on|off|auto|status       Saldırı Modunu elle aç/kapat ya da durumunu göster\n  multiuser enable|disable|status   Çoklu Kullanıcı Modunu açar, kapatır ya da durumunu gösterir\n  workspace create <ad> | list | delete <kimlik>   Çalışma Alanlarını yönetir\n  user create <kullanıcı-adı> [--workspace KİMLİK] [--role ROL]   Kullanıcı oluşturur (Geçici Şifre bir kez gösterilir)\n  user disable|enable|reset-password <kullanıcı-adı>\n  (add, remove, ban, unban, bans: --workspace KİMLİK ile bir Çalışma Alanında çalışır)\n  set-password                   Panel şifresini ayarlar\n  gen-key                        Yeni bir dpsession API anahtarı üretir\n  --help                         Bu yardımı gösterir",
         "unknownCommand": "Bilinmeyen komut: {{cmd}}",
         "passwordPrompt": "Yeni panel şifresi: ",
         "passwordConfirm": "Şifreyi tekrar girin: ",
@@ -254,7 +258,7 @@
         "bannedFor": "{{minutes}} dakika yasaklandı: {{target}}",
         "unbanned": "Yasak kaldırıldı: {{target}}",
         "bans": {
-            "usage": "Kullanım: dasiiproxy bans export [--format json|csv] [--out DOSYA] | bans import <DOSYA> [--format json|csv] [--replace] [--dry-run]",
+            "usage": "Kullanım: dasiiproxy bans export [--format json|csv] [--out DOSYA] | bans import <DOSYA|-> [--format json|csv] [--replace [--force]] [--dry-run]",
             "exported": "{{count}} yasak dışa aktarıldı: {{file}}",
             "preview": "Önizleme (değişiklik yapılmadı, mod: {{mode}}): {{total}} satır, {{added}} eklenecek, {{duplicates}} yinelenen, {{skipped}} süresi dolmuş, {{invalid}} geçersiz, {{removed}} kaldırılacak",
             "imported": "İçe aktarıldı (mod: {{mode}}): {{total}} satır, {{added}} eklendi, {{duplicates}} yinelenen, {{skipped}} süresi dolmuş, {{invalid}} geçersiz, {{removed}} kaldırıldı",
@@ -694,7 +698,9 @@
                 "confirm": "İçe aktar",
                 "nothing": "Eklenecek ya da kaldırılacak yasak yok.",
                 "done": "{{added}} yasak eklendi, {{removed}} yasak kaldırıldı.",
-                "fileTooLarge": "Dosya çok büyük (en fazla 1 MiB).",
+                "fileTooLarge": "Dosya çok büyük (en fazla {{maxMb}} MiB).",
+                "unsafe": "Dikkat: dosyada hatalı satırlar var ya da eklenecek yasak yok, ama {{removed}} mevcut yasak silinecek. Dosyanın doğru olduğundan eminseniz aşağıdan onaylayın.",
+                "force": "Evet, {{removed}} yasağı silerek listeyi bu dosyayla değiştir",
                 "cloudflareNote": "Cloudflare yasak eşitlemesi açıksa yeni yasaklar bir sonraki eşitlemede, çalışma başına sınırlı sayıda olmak üzere aktarılır."
             },
             "col": {

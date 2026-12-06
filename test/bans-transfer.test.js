@@ -14,6 +14,7 @@ const transfer = require('../src/security/ban-transfer');
 const { createBanStore } = require('../src/security/bans');
 const { createLogger } = require('../src/logging/logger');
 const { startApp, request, admin, makeDataDir } = require('./helpers');
+const { IMPORT_BODY_BYTES } = require('../src/admin/ban-transfer-handlers');
 const { DasiiClient } = require('../sdk/dasiiproxy');
 
 const NOW = Date.UTC(2026, 0, 15, 12, 0, 0);
@@ -152,16 +153,21 @@ test('import limits and broken files', () => {
     }
 });
 
-test('store batch: one save, never overwrites a live ban, replace drops the rest', async () => {
+test('store batch: one save, never shortens a live ban, extends it, replace drops the rest', async () => {
     const { store, dir, file } = tmpStore();
     try {
         store.ban('203.0.113.1', { reason: 'keep me', durationMs: HOUR });
+        store.ban('203.0.113.2', { reason: 'short', durationMs: HOUR });
         const r = store.importEntries([
-            { target: '203.0.113.1', reason: 'imported', source: 'manual', createdAt: NOW, expiresAt: null },
+            { target: '203.0.113.1', reason: 'shorter', source: 'manual', createdAt: NOW, expiresAt: NOW + 60000 },
+            { target: '203.0.113.2', reason: 'longer', source: 'manual', createdAt: NOW, expiresAt: null },
             { target: '10.0.0.0/8', reason: 'r', source: 'manual', createdAt: NOW, expiresAt: null },
         ]);
-        assert.deepEqual(r, { added: 1, removed: [] });
+        assert.deepEqual(r, { added: 2, removed: [] });
         assert.equal(store.get('203.0.113.1').reason, 'keep me');
+        assert.equal(store.get('203.0.113.1').expiresAt, NOW + HOUR);
+        assert.equal(store.get('203.0.113.2').expiresAt, null, 'a longer ban in the file extends the live one');
+        store.remove('203.0.113.2');
         assert.ok(store.isBanned('10.1.2.3'));
         await store.flush();
         assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).length, 2);
@@ -228,7 +234,7 @@ test('API: export, preview without change, import, audit, CSRF and token scope',
         assert.equal((await admin(ctx, 'POST', '/api/bans/import', { content, mode: 'wipe' })).json.code, 'ban.import.mode');
         const big = await admin(ctx, 'POST', '/api/bans/import/preview', { content: `target\n${'1'.repeat(transfer.MAX_IMPORT_BYTES)}` });
         assert.deepEqual([big.status, big.json.code], [413, 'ban.import.tooLarge']);
-        const huge = await admin(ctx, 'POST', '/api/bans/import/preview', { content: 'x'.repeat(transfer.MAX_IMPORT_BYTES * 3) });
+        const huge = await admin(ctx, 'POST', '/api/bans/import/preview', { content: 'x'.repeat(IMPORT_BODY_BYTES + 1024) });
         assert.equal(huge.status, 413);
 
         // Tokens: a read token may export but not import; bans:write may import.
@@ -269,13 +275,14 @@ test('CLI: bans export to stdout and file, import --dry-run changes nothing, imp
         fs.writeFileSync(file, 'target,reason\n203.0.113.60,dup\n203.0.113.61,new\nnope,bad\n');
         const before = fs.readFileSync(path.join(dir, 'blacklist.json'), 'utf8');
         const dry = runCli(dir, ['bans', 'import', file, '--dry-run']);
-        assert.equal(dry.status, 0, dry.stderr);
+        assert.equal(dry.status, 2, dry.stderr);
         assert.match(dry.stdout, /1 eklenecek, 1 yinelenen, 0 süresi dolmuş, 1 geçersiz/);
         assert.match(dry.stdout, /satır 4:/);
         assert.equal(fs.readFileSync(path.join(dir, 'blacklist.json'), 'utf8'), before, '--dry-run wrote the ban file');
 
+        // Exit 2: imported, but some rows were invalid.
         const real = runCli(dir, ['bans', 'import', file]);
-        assert.equal(real.status, 0, real.stderr);
+        assert.equal(real.status, 2, real.stderr);
         assert.match(real.stdout, /1 eklendi/);
         const stored = JSON.parse(fs.readFileSync(path.join(dir, 'blacklist.json'), 'utf8')).map((b) => b.target).sort();
         assert.deepEqual(stored, ['203.0.113.60', '203.0.113.61']);
@@ -294,6 +301,74 @@ test('CLI: bans export to stdout and file, import --dry-run changes nothing, imp
         assert.match(missing.stderr, /okunamad/);
         assert.equal(runCli(dir, ['bans', 'export', '--format', 'xml']).status, 1);
         assert.equal(runCli(dir, ['bans']).status, 1);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('review fixes: full-size round trip, unsafe replace, wide ranges, loopback, sources, times', async () => {
+    // An export of MAX_IMPORT_ROWS bans can be imported again, in both formats.
+    const list = Array.from({ length: transfer.MAX_IMPORT_ROWS }, (_, i) => ({
+        target: `10.${i >> 8}.${i & 255}.1`,
+        reason: 'rate limit exceeded on /api/login',
+        source: 'rateLimit',
+        createdAt: NOW - HOUR,
+        expiresAt: NOW + 24 * HOUR,
+    }));
+    for (const text of [transfer.exportJson(list, { now: NOW }), transfer.exportCsv(list, { now: NOW })]) {
+        const plan = transfer.planImport(transfer.readImport(text).rows, [], { now: NOW });
+        assert.equal(plan.counts.added, transfer.MAX_IMPORT_ROWS);
+    }
+    // A replace that would empty the list from a broken file is marked unsafe.
+    const current = [{ target: '203.0.113.9', reason: 'x', source: 'manual', createdAt: NOW, expiresAt: null }];
+    assert.equal(transfer.planImport(transfer.readImport('target\n999.1.1.1').rows, current, { mode: 'replace', now: NOW }).unsafe, true);
+    assert.equal(transfer.planImport(transfer.readImport('target\n192.0.2.1\nbad').rows, current, { mode: 'replace', now: NOW }).unsafe, true);
+    assert.equal(transfer.planImport(transfer.readImport('target\n192.0.2.1').rows, current, { mode: 'replace', now: NOW }).unsafe, false);
+    // Targets that would take every site down, and foreign sources.
+    for (const [target, code] of [['0.0.0.0/0', 'rangeTooWide'], ['::/0', 'rangeTooWide'], ['10.0.0.0/7', 'rangeTooWide'], ['127.0.0.1', 'loopback'], ['::1', 'loopback']]) {
+        assert.deepEqual(transfer.checkRow({ target }, NOW), { error: `ban.import.${code}` }, target);
+    }
+    assert.ok(transfer.checkRow({ target: '10.0.0.0/8' }, NOW).entry);
+    assert.deepEqual(transfer.checkRow({ target: '192.0.2.1', source: 'cloudflare' }, NOW), { error: 'ban.import.source' });
+    // Epoch seconds and zone-less times.
+    assert.equal(transfer.checkRow({ target: '192.0.2.1', expiresAt: 1999999999 }, NOW).entry.expiresAt, 1999999999000);
+    assert.equal(transfer.checkRow({ target: '192.0.2.1', expiresAt: '2030-01-01T00:00' }, NOW).entry.expiresAt, Date.UTC(2030, 0, 1));
+    assert.equal(transfer.checkRow({ target: '192.0.2.1', expiresAt: '2030-01-01 03:00+03:00' }, NOW).entry.expiresAt, Date.UTC(2030, 0, 1));
+    // Merge: a longer ban in the file extends a live one, a shorter one is a duplicate.
+    const live = [{ target: '192.0.2.5', reason: 'x', source: 'manual', createdAt: NOW, expiresAt: NOW + HOUR }];
+    assert.equal(transfer.planImport([{ row: 1, value: { target: '192.0.2.5' } }], live, { now: NOW }).counts.added, 1);
+    assert.equal(transfer.planImport([{ row: 1, value: { target: '192.0.2.5', expiresAt: NOW + 60000 } }], live, { now: NOW }).counts.duplicates, 1);
+    // Duplicate header columns, guarded values round trip.
+    assert.throws(() => transfer.readImport('ip,target\n1.2.3.4,5.6.7.8'), { code: 'ban.import.header' });
+    const csv = transfer.exportCsv([{ target: '192.0.2.7', reason: "'=x", source: 'manual', createdAt: NOW, expiresAt: null }], { now: NOW });
+    assert.equal(transfer.planImport(transfer.readImport(csv).rows, [], { now: NOW }).entries[0].reason, "'=x");
+
+    // API and CLI refuse an unsafe replace unless forced.
+    const ctx = await startApp({ appOptions: { healthChecks: false } });
+    try {
+        await admin(ctx, 'POST', '/api/bans/add', { target: '203.0.113.70' });
+        const pre = await admin(ctx, 'POST', '/api/bans/import/preview', { content: 'target\nbogus', mode: 'replace' });
+        assert.deepEqual([pre.json.unsafe, pre.json.removed], [true, 1]);
+        const refused = await admin(ctx, 'POST', '/api/bans/import', { content: 'target\nbogus', mode: 'replace' });
+        assert.deepEqual([refused.status, refused.json.code], [409, 'ban.import.replaceUnsafe']);
+        assert.ok((await admin(ctx, 'GET', '/api/bans')).json.some((b) => b.target === '203.0.113.70'));
+        const forced = await admin(ctx, 'POST', '/api/bans/import', { content: 'target\nbogus', mode: 'replace', force: true });
+        assert.deepEqual([forced.status, forced.json.removed], [200, 1]);
+    } finally {
+        await ctx.close();
+    }
+    const dir = makeDataDir({ blacklist: [{ target: '203.0.113.80', reason: 'x', source: 'manual', createdAt: Date.now(), expiresAt: null }] });
+    try {
+        const file = path.join(dir, 'bad.csv');
+        fs.writeFileSync(file, 'target\nnope\n');
+        const r = runCli(dir, ['bans', 'import', file, '--replace']);
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /--force/);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'blacklist.json'), 'utf8')).length, 1);
+        const stdin = spawnSync(process.execPath, [CLI, 'bans', 'import', '-'], { env: { ...process.env, DASIIPROXY_DATA_DIR: dir }, encoding: 'utf8', input: 'target\n192.0.2.90\n' });
+        assert.equal(stdin.status, 0, stdin.stderr);
+        fs.writeFileSync(file, Buffer.from('\ufefftarget\n', 'utf16le'));
+        assert.match(runCli(dir, ['bans', 'import', file]).stderr, /UTF-16/);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

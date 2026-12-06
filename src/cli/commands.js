@@ -160,15 +160,24 @@ function bansExport(dataDir, { format = 'json', workspace } = {}) {
     return { text: format === 'csv' ? transfer.exportCsv(list, { now }) : transfer.exportJson(list, { now }), count: list.filter((e) => e.expiresAt === null || e.expiresAt > now).length };
 }
 
-async function bansImport(dataDir, file, { format, mode = 'merge', dryRun = false, workspace } = {}) {
+// file: a path, or { text } (stdin). force: apply a replace the plan marks
+// unsafe (see planImport); without it that throws replaceUnsafe.
+async function bansImport(dataDir, file, { format, mode = 'merge', dryRun = false, force = false, workspace } = {}) {
     const sc = scope(dataDir, workspace);
-    if (fs.statSync(file).size > transfer.MAX_IMPORT_BYTES) throw new transfer.TransferError('ban.import.tooLarge', 413);
-    const read = transfer.readImport(fs.readFileSync(file, 'utf8'), format);
+    let text;
+    if (typeof file === 'string') {
+        if (fs.statSync(file).size > transfer.MAX_IMPORT_BYTES) throw new transfer.TransferError('ban.import.tooLarge', 413);
+        text = fs.readFileSync(file);
+    } else text = Buffer.from(file.text, 'utf8');
+    // Spreadsheet "Unicode text" exports are UTF-16: say so instead of a confusing header error.
+    if (text.length >= 2 && ((text[0] === 0xff && text[1] === 0xfe) || (text[0] === 0xfe && text[1] === 0xff))) throw new transfer.TransferError('ban.import.encoding');
+    const read = transfer.readImport(text.toString('utf8'), format);
     const store = createBanStore({ file: sc.bansFile, log: quiet });
     store.load();
     const plan = transfer.planImport(read.rows, store.list(), { mode });
-    const out = { format: read.format, mode, dryRun, ...plan.counts, errors: plan.errors };
+    const out = { format: read.format, mode, dryRun, ...plan.counts, errors: plan.errors, unsafe: plan.unsafe };
     if (dryRun) return out;
+    if (plan.unsafe && !force) throw new transfer.TransferError('ban.import.replaceUnsafe', 409);
     if (!sc.ctx.isDefault) sc.repo.ensure(sc.ctx);
     const done = store.importEntries(plan.entries, { replace: mode === 'replace' });
     await store.flush();
